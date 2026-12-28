@@ -20,11 +20,13 @@
 #define OMBRA 30         // quanto si allarga l'ombra
 
 typedef struct Cli {     // una finestra aperta
-  Window w, cor, presa; Fin *tit; int x, y, l, a, minl, mina; bool min, max, sola; int px, py, pl, pa; int ignora; char titolo[256], classe[64]; unsigned long usata; bool fissa;
+  Window w, cor, presa; Fin *tit; int x, y, l, a, minl, mina; bool min, max, sola, pieno, era_max; int px, py, pl, pa; int ignora; char titolo[256], classe[64]; unsigned long usata; bool fissa;
 } Cli;
 typedef struct { Window w; int x, y, l, a; bool vista_, argb; Pixmap pm; Picture pic; Damage dan; Visual *vis; Cli *c; } Strato;   // una finestra vista dal compositore
 
-static int SL, SA; static Fin *scriv, *barra, *start; static Vista vista; static cairo_surface_t *carta; static char scelta[PATH_MAX + 8];
+static int SL, SA; static Fin *scriv, *barra, *start, *pop, *nota, *giostra; static char nota_testo[200]; static double nota_fine;
+static struct { bool aperta; Window v[60]; int n, k; } alt;   // Alt+Tab: le finestre in ordine d'uso e quella scelta
+static Pixmap tela_pm; static Vista vista; static cairo_surface_t *carta; static char scelta[PATH_MAX + 8];
 static Cli *cli[60]; static int n_cli; static Cli *attiva; static unsigned long contatore; static Window supporto;
 static Strato strati[200]; static int n_strati; static bool ordine_nuovo = true; static int ev_danno, ev_randr;
 static Picture tela, schermata; static XserverRegion guasto; static bool c_e_guasto; static Atom A[16];
@@ -70,7 +72,7 @@ static void disegna_ombra(int x, int y, int l, int a) {
   XRenderComposite(dpy, PictOpOver, om_ang[0], None, tela, 0, 0, 0, 0, x0, y0, s, s); XRenderComposite(dpy, PictOpOver, om_ang[1], None, tela, 0, 0, 0, 0, x1, y0, s, s); XRenderComposite(dpy, PictOpOver, om_ang[2], None, tela, 0, 0, 0, 0, x0, y1, s, s); XRenderComposite(dpy, PictOpOver, om_ang[3], None, tela, 0, 0, 0, 0, x1, y1, s, s);
   if (lo > 0) { XRenderComposite(dpy, PictOpOver, om_lato[0], None, tela, 0, 0, 0, 0, x0 + s, y0, lo, s); XRenderComposite(dpy, PictOpOver, om_lato[1], None, tela, 0, 0, 0, 0, x0 + s, y1, lo, s); } if (al > 0) { XRenderComposite(dpy, PictOpOver, om_lato[2], None, tela, 0, 0, 0, 0, x0, y0 + s, s, al); XRenderComposite(dpy, PictOpOver, om_lato[3], None, tela, 0, 0, 0, 0, x1, y0 + s, s, al); }
 }
-static void rifai_tela(void) { if (tela) XRenderFreePicture(dpy, tela); Pixmap p = XCreatePixmap(dpy, radice, SL, SA, DefaultDepth(dpy, schermo)); tela = XRenderCreatePicture(dpy, p, XRenderFindVisualFormat(dpy, DefaultVisual(dpy, schermo)), 0, NULL); XFreePixmap(dpy, p); rovina(0, 0, SL, SA); }
+static void rifai_tela(void) { if (tela) { XRenderFreePicture(dpy, tela); XFreePixmap(dpy, tela_pm); } Pixmap p = tela_pm = XCreatePixmap(dpy, radice, SL, SA, DefaultDepth(dpy, schermo)); tela = XRenderCreatePicture(dpy, p, XRenderFindVisualFormat(dpy, DefaultVisual(dpy, schermo)), 0, NULL); rovina(0, 0, SL, SA); }
 // Dall'alto in basso si toglie quello che e' coperto, poi dal basso in alto si disegna solo quello che si vede.
 static void componi(void) {
   if (!c_e_guasto) return;
@@ -102,14 +104,14 @@ static void componi(void) {
 
 // ---------------------------------------------------------------- finestre
 static void lista_agli_altri(void) { Window v[60]; for (int i = 0; i < n_cli; i++) v[i] = cli[i]->w; XChangeProperty(dpy, radice, A[a_lista], XA_WINDOW, 32, PropModeReplace, (unsigned char *)v, n_cli); }
-static void sopra_a_tutto(void) { XRaiseWindow(dpy, barra->x); if (start->visibile) XRaiseWindow(dpy, start->x); ordine_nuovo = true; }
+static void sopra_a_tutto(void) { XRaiseWindow(dpy, barra->x); if (attiva && attiva->pieno && !attiva->min) XRaiseWindow(dpy, attiva->cor); if (start->visibile) XRaiseWindow(dpy, start->x); if (nota->visibile) XRaiseWindow(dpy, nota->x); if (giostra->visibile) XRaiseWindow(dpy, giostra->x); if (pop->visibile) XRaiseWindow(dpy, pop->x); ordine_nuovo = true; }
 static void fuoco(Cli *c) {
   Cli *p = attiva; attiva = c; Window w = c ? c->w : None; XChangeProperty(dpy, radice, A[a_attiva], XA_WINDOW, 32, PropModeReplace, (unsigned char *)&w, 1);
   if (c) { c->usata = ++contatore; XSetInputFocus(dpy, c->w, RevertToPointerRoot, CurrentTime); c->tit->sporca = true; } else XSetInputFocus(dpy, scriv->x, RevertToPointerRoot, CurrentTime);
   if (p && p != c) for (int i = 0; i < n_cli; i++) if (cli[i] == p) p->tit->sporca = true;
   barra->sporca = true;
 }
-static void porta_su(Cli *c) { if (c->min) { c->min = false; if (!c->max) XMapWindow(dpy, c->presa); XMapWindow(dpy, c->cor); } XRaiseWindow(dpy, c->presa); XRaiseWindow(dpy, c->cor); sopra_a_tutto(); fuoco(c); }
+static void porta_su(Cli *c) { if (c->min) { c->min = false; if (!c->max) XMapWindow(dpy, c->presa); XMapWindow(dpy, c->cor); } XRaiseWindow(dpy, c->presa); XRaiseWindow(dpy, c->cor); fuoco(c); sopra_a_tutto(); }
 static Cli *piu_recente(Cli *tranne) { Cli *k = NULL; for (int i = 0; i < n_cli; i++) if (cli[i] != tranne && !cli[i]->min && (!k || cli[i]->usata > k->usata)) k = cli[i]; return k; }
 static void riduci(Cli *c) { c->min = true; XUnmapWindow(dpy, c->cor); XUnmapWindow(dpy, c->presa); Cli *k = piu_recente(c); if (attiva == c) fuoco(k); }
 // Mette la finestra al suo posto (x, y, l, a sono quelli del contenuto; la cornice ha 1 px di bordo e la barra del titolo).
@@ -118,11 +120,24 @@ static void sistema(Cli *c) {
   XMoveResizeWindow(dpy, c->w, 1, TITOLO + 1, c->l, c->a); if (c->tit->l != c->l) fin_sposta(c->tit, 1, 1, c->l, TITOLO); if (c->max) XUnmapWindow(dpy, c->presa); else if (!c->min) XMapWindow(dpy, c->presa);
   XConfigureEvent e = {.type = ConfigureNotify, .display = dpy, .event = c->w, .window = c->w, .x = c->x, .y = c->y, .width = c->l, .height = c->a}; XSendEvent(dpy, c->w, False, StructureNotifyMask, (XEvent *)&e);
 }
+static void pieno(Cli *c, bool si);
 static void metti(Cli *c, int come) {   // 0 torna libera, 1 tutto schermo, 2 meta' sinistra, 3 meta' destra
+  if (c->pieno) { pieno(c, false); if (!come) return; }
   if (!c->max && come && !c->sola) { c->px = c->x; c->py = c->y; c->pl = c->l; c->pa = c->a; }
   int h = SA - BARRA - TITOLO; bool prima = c->max || c->sola; c->max = come == 1; c->sola = come > 1;
   if (come == 1) { c->x = 0; c->y = TITOLO; c->l = SL; c->a = h; } else if (come) { c->x = come == 3 ? SL / 2 + 1 : 1; c->y = TITOLO + 1; c->l = SL / 2 - 2; c->a = h - 2; } else if (prima) { c->x = c->px; c->y = c->py; c->l = c->pl; c->a = c->pa; }
   sistema(c); c->tit->sporca = true; rovina(0, 0, SL, SA);
+}
+// Un messaggio breve in basso al centro ("Premi F11 per uscire", "Schermata salvata").
+static void avviso_breve(const char *t) { snprintf(nota_testo, sizeof nota_testo, "%s", t); double l = largo(MEDIO, 14, t, -1) + 48; fin_sposta(nota, (SL - l) / 2, SA - BARRA - 70, l, 44); nota_fine = nx_ora() + 2600; nota->sporca = true; fin_mostra(nota, true); sopra_a_tutto(); }
+static void disegna_nota(Fin *f) { riemp(f, (Rett){0, 0, f->l, f->a}, f->a / 2.0, T.tasto); scrivi_in(f, MEDIO, 14, (Rett){0, 0, f->l, f->a}, CENTRO, T.tasto_testo, nota_testo); }
+// F11: la finestra copre tutto lo schermo, senza titolo ne' barra. Uscendo torna com'era prima.
+static void pieno(Cli *c, bool si) {
+  if (c->pieno == si || c->fissa) return;
+  c->pieno = si;
+  if (si) { c->era_max = c->max; if (!c->max && !c->sola) { c->px = c->x; c->py = c->y; c->pl = c->l; c->pa = c->a; } c->max = true; c->sola = false; c->x = c->y = 0; c->l = SL; c->a = SA; sistema(c); porta_su(c); avviso_breve("Premi F11 per uscire dallo schermo intero"); }
+  else { c->max = c->sola = false; if (c->era_max) { c->max = true; c->x = 0; c->y = TITOLO; c->l = SL; c->a = SA - BARRA - TITOLO; } else { c->x = c->px; c->y = c->py; c->l = c->pl; c->a = c->pa; } sistema(c); c->tit->sporca = true; fin_mostra(nota, false); porta_su(c); }
+  rovina(0, 0, SL, SA);
 }
 static void chiudi(Cli *c) {
   Atom *p; int n; bool gentile = false; if (XGetWMProtocols(dpy, c->w, &p, &n)) { for (int i = 0; i < n; i++) if (p[i] == A[a_chiudi]) gentile = true; XFree(p); }
@@ -162,23 +177,36 @@ static void dimentica(Cli *c) {
 // ---------------------------------------------------------------- barra in basso
 static Cli *finestre_di(const char *app, int *quante) { Cli *k = NULL; *quante = 0; for (int i = 0; i < n_cli; i++) if (!strcmp(cli[i]->classe, app)) { ++*quante; if (!k || cli[i]->usata > k->usata) k = cli[i]; } return k; }
 static void apri_app(const char *app) { fin_mostra(start, false); nx_nexus(app, NULL); }
+// Un menu che non appartiene a una finestra (tasto destro su Start, Alt+Spazio, piu' finestre dello stesso programma): sta in una finestrella sua.
+static void apri_pop(double x, double y, bool in_su, const Voce *v, int n, void (*fatto)(Fin *, int)) {
+  double l = 0, a = 38; for (int i = 0; i < n; i++) { a += v[i].nome ? 34 : 9; if (v[i].nome) l = fmax(l, largo(SANS, 13.5, v[i].nome, -1) + 58 + (v[i].scorciatoia ? largo(MONO, 11, v[i].scorciatoia, -1) + 24 : 0)); } l = fmax(190, ceil(l)) + 28; if (in_su) y -= a;
+  x = fmax(0, fmin(x, SL - l)); y = fmax(0, fmin(y, SA - a)); fin_sposta(pop, x, y, l, a); menu_apri(pop, 14, 12, v, n, fatto); fin_mostra(pop, true); sopra_a_tutto(); XSetInputFocus(dpy, pop->x, RevertToPointerRoot, CurrentTime);
+}
+static void disegna_pop(Fin *f) { if (f->prova && !f->menu.aperto && f->visibile) { fin_mostra(f, false); if (!start->visibile) fuoco(attiva); } }
 static void scelta_finestra(Fin *f, int i) { if (i < n_cli) porta_su(cli[i]); }
 static char menu_nomi[60][80];
 static void apri_start(bool si) { if (si == start->visibile) return; if (si) { campo_metti(&cerca, ""); start->fuoco = &cerca; } fin_mostra(start, si); if (si) { sopra_a_tutto(); XSetInputFocus(dpy, start->x, RevertToPointerRoot, CurrentTime); } else fuoco(attiva); barra->sporca = true; }
 static void leggi_num(const char *p, char *b, size_t n) { FILE *f = fopen(p, "r"); *b = 0; if (f) { if (fgets(b, n, f)) b[strcspn(b, "\n")] = 0; fclose(f); } }
 static void mostra_scrivania(void) { static bool giu; bool aperte = piu_recente(NULL) != NULL; if (aperte) { for (int i = 0; i < n_cli; i++) if (!cli[i]->min) { cli[i]->min = true; XUnmapWindow(dpy, cli[i]->cor); XUnmapWindow(dpy, cli[i]->presa); } fuoco(NULL); giu = true; } else if (giu) { giu = false; for (unsigned long u = 0;;) { Cli *k = NULL; for (int i = 0; i < n_cli; i++) if (cli[i]->usata > u && (!k || cli[i]->usata < k->usata)) k = cli[i]; if (!k) break; u = k->usata; k->min = false; if (!k->max) XMapRaised(dpy, k->presa); XMapRaised(dpy, k->cor); if (u == contatore) break; } sopra_a_tutto(); fuoco(piu_recente(NULL)); } }
+static void menu_sistema(Fin *f, int k);
+// Tasto Windows+X, tasto destro su Start e Ctrl+Alt+Canc.
+static void apri_menu_sistema(void) { static const Voce v[] = {{"Gestione file", "cartella", "Win+E", 3, 0, 0}, {"Impostazioni", "impostazioni", "Win+I", 4, 0, 0}, {"Mostra la scrivania", "scrivania", "Win+D", 5, 0, 0}, {0}, {"Riavvia", "ricarica", NULL, 2, 0, 0}, {"Spegni", "spegni", NULL, 1, 0, 1}}; apri_start(false); apri_pop(SL / 2 - 200, SA - BARRA + 4, true, v, 6, menu_sistema); }
+// I programmi della barra, in ordine: quelli di Nexus OS e poi le altre finestre aperte.
+static int programmi(const char **v) { int n = 0; for (int i = 0; i < N_APP; i++) v[n++] = APP[i].app; for (int i = 0; i < n_cli && n < 40; i++) { bool c = false; for (int k = 0; k < n; k++) c |= !strcmp(v[k], cli[i]->classe); if (!c) v[n++] = cli[i]->classe; } return n; }
+// Windows+1, 2, 3...: apre il programma in quel posto della barra, o passa alla sua finestra.
+static void programma_numero(int i) { const char *v[40]; int q; if (i >= programmi(v)) return; Cli *c = finestre_di(v[i], &q); if (!q) { apri_app(v[i]); return; } if (c != attiva) { porta_su(c); return; } if (q == 1) { riduci(c); return; } for (int k = 0; k < n_cli; k++) if (!strcmp(cli[k]->classe, v[i]) && cli[k]->usata < c->usata) c = cli[k]; porta_su(c); }
 static void disegna_barra(Fin *f) {
   riemp(f, (Rett){0, 0, f->l, f->a}, 0, T.laterale); riemp(f, (Rett){0, 0, f->l, 1}, 0, T.bordo);
   // al centro: Start, i programmi di Nexus OS, poi le altre finestre aperte
-  const char *v[40]; int n = 0; for (int i = 0; i < N_APP; i++) v[n++] = APP[i].app; for (int i = 0; i < n_cli && n < 40; i++) { bool c = false; for (int k = 0; k < n; k++) c |= !strcmp(v[k], cli[i]->classe); if (!c) v[n++] = cli[i]->classe; }
+  const char *v[40]; int n = programmi(v);
   double w = 44, tot = (n + 1) * (w + 4), x = round((f->l - tot) / 2); if (x < 4) x = 4;
-  Rett r = {x, 4, w, w}; bool s = sopra(f, r); if (start->visibile || s) { riemp(f, r, 9, start->visibile ? T.scelto : velo(T.testo, 0.08)); } if (!f->prova) logo(f->c, x + w / 2, 25, s ? 13 : 12, &T); if (cliccato(f, r)) { apri_start(!start->visibile); return; } x += w + 4;
+  Rett r = {x, 4, w, w}; bool s = sopra(f, r); if (start->visibile || s) { riemp(f, r, 9, start->visibile ? T.scelto : velo(T.testo, 0.08)); } if (!f->prova) logo(f->c, x + w / 2, 25, s ? 13 : 12, &T); if (cliccato(f, r)) { apri_start(!start->visibile); return; } if (f->prova && f->giu_destro && s) { apri_menu_sistema(); return; } x += w + 4;
   for (int i = 0; i < n; i++, x += w + 4) {
     r = (Rett){x, 4, w, w}; int q; Cli *c = finestre_di(v[i], &q); s = sopra(f, r); bool att = attiva && !strcmp(attiva->classe, v[i]); if (att) { riemp(f, r, 9, T.scelto); contorno(f, r, 9, velo(T.testo, 0.12), 1); } else if (s) riemp(f, r, 9, velo(T.testo, 0.08));
     icona_app(f, v[i], x + 8, 10, 28); if (q) { double lp = att ? 16 : 6; if (att && !f->prova) { cairo_pattern_t *p = cairo_pattern_create_linear(x + w / 2 - 8, 0, x + w / 2 + 8, 0); for (int k = 0; k < 3; k++) cairo_pattern_add_color_stop_rgb(p, k / 2.0, T.iri[k].r, T.iri[k].g, T.iri[k].b); cairo_set_source(f->c, p); cairo_pattern_destroy(p); percorso_tondo(f->c, (Rett){x + (w - lp) / 2, 42, lp, 3}, 1.5); cairo_fill(f->c); } else riemp(f, (Rett){x + (w - lp) / 2, 42, lp, 3}, 1.5, T.tenue); }
     if (cliccato(f, r)) {
       if (!q) apri_app(v[i]); else if (q == 1) { if (c == attiva) riduci(c); else porta_su(c); }
-      else { Voce m[24]; int k = 0; for (int j = 0; j < n_cli && k < 20; j++) if (!strcmp(cli[j]->classe, v[i])) { snprintf(menu_nomi[j], 80, "%.70s", cli[j]->titolo); m[k++] = (Voce){menu_nomi[j], NULL, NULL, j, 0, 0}; } menu_apri(scriv, r.x - 60, SA - BARRA - 14 - k * 34, m, k, scelta_finestra); XRaiseWindow(dpy, scriv->x); ordine_nuovo = true; } return;
+      else { Voce m[24]; int k = 0; for (int j = 0; j < n_cli && k < 20; j++) if (!strcmp(cli[j]->classe, v[i])) { snprintf(menu_nomi[j], 80, "%.70s", cli[j]->titolo); m[k++] = (Voce){menu_nomi[j], NULL, NULL, j, 0, 0}; } apri_pop(r.x - 80, SA - BARRA + 4, true, m, k, scelta_finestra); } return;
     }
   }
   // a destra: ora, data, batteria
@@ -191,7 +219,8 @@ static void disegna_barra(Fin *f) {
 // ---------------------------------------------------------------- menu Start
 static void comando_sistema(const char *t) { int d = open("/run/nexus/comandi", O_WRONLY | O_NONBLOCK | O_CLOEXEC); if (d >= 0) { if (write(d, t, strlen(t)) < 0) {} close(d); } }
 static void esci(Fin *f, int come) { uscita = come == 1 ? 's' : 'r'; uscita_fine = nx_ora() + 90000; apri_start(false); for (int i = 0; i < n_cli; i++) { if (cli[i]->min) porta_su(cli[i]); chiudi(cli[i]); } }   // prima si chiude tutto: ogni programma puo' chiedere di salvare
-static void controlla_uscita(void *d) { if (!uscita) return; if (!n_cli) { sync(); comando_sistema(uscita == 's' ? "spegni\n" : "riavvia\n"); uscita = 0; } else if (nx_ora() > uscita_fine) { uscita = 0; avvisa(scriv, "Il PC resta acceso: c'è un programma ancora aperto"); } }
+static void menu_sistema(Fin *f, int k) { if (k <= 2) esci(f, k); else if (k == 3) nx_nexus("esplora", NULL); else if (k == 4) nx_nexus("impostazioni", NULL); else mostra_scrivania(); }
+static void controlla_uscita(void *d) { if (nota->visibile && nx_ora() > nota_fine) fin_mostra(nota, false); if (!uscita) return; if (!n_cli) { sync(); comando_sistema(uscita == 's' ? "spegni\n" : "riavvia\n"); uscita = 0; } else if (nx_ora() > uscita_fine) { uscita = 0; avvisa(scriv, "Il PC resta acceso: c'è un programma ancora aperto"); } }
 typedef struct { char nome[NAME_MAX + 1], perc[PATH_MAX]; bool cartella; } Trovato; static Trovato trovati[7]; static int n_trovati;
 static void cerca_in(const char *dir, const char *q, int livello) { Elem *v; int n = elenca(dir, &v); for (int i = 0; i < n && n_trovati < 7; i++) { if (strcasestr(v[i].nome, q)) { Trovato *t = &trovati[n_trovati++]; snprintf(t->nome, sizeof t->nome, "%s", v[i].nome); snprintf(t->perc, sizeof t->perc, "%s/%s", dir, v[i].nome); t->cartella = v[i].cartella; } } for (int i = 0; i < n && n_trovati < 7 && livello < 3; i++) if (v[i].cartella) { char p[PATH_MAX]; if (snprintf(p, sizeof p, "%s/%s", dir, v[i].nome) < PATH_MAX) cerca_in(p, q, livello + 1); } free(v); }
 static void apri_trovato(Trovato *t) { char p[PATH_MAX]; bool c = t->cartella; snprintf(p, sizeof p, "%s", t->perc); apri_start(false); if (c) nx_nexus("esplora", p); else apri_file(scriv, p); }
@@ -214,10 +243,10 @@ static void disegna_start(Fin *f) {
 // ---------------------------------------------------------------- scrivania
 static void rifai_carta(void) { sfondo_leggi(scelta, sizeof scelta); if (carta) cairo_surface_destroy(carta); carta = cairo_image_surface_create(CAIRO_FORMAT_RGB24, SL, SA); cairo_t *c = cairo_create(carta); sfondo_disegna(c, SL, SA, scelta); cairo_destroy(c); scriv->sporca = true; }
 static void disegna_scrivania(Fin *f) {
-  bool m = f->menu.aperto; if (!f->prova) { cairo_set_operator(f->c, CAIRO_OPERATOR_SOURCE); cairo_set_source_surface(f->c, carta, 0, 0); cairo_paint(f->c); cairo_set_operator(f->c, CAIRO_OPERATOR_OVER); } vista_giro(&vista, (Rett){0, 0, f->l, f->a - BARRA});
+  if (!f->prova) { cairo_set_operator(f->c, CAIRO_OPERATOR_SOURCE); cairo_set_source_surface(f->c, carta, 0, 0); cairo_paint(f->c); cairo_set_operator(f->c, CAIRO_OPERATOR_OVER); } vista_giro(&vista, (Rett){0, 0, f->l, f->a - BARRA});
   if (temporanea) {   // partiti da CD o senza un posto dove salvare: si dice chiaramente, con il rimedio accanto
     Rett r = {f->l - 356, f->a - BARRA - 104, 340, 88}; riemp(f, r, 14, T.superficie); contorno(f, r, 14, T.bordo, 1); scrivi_in(f, FORTE, 13.5, (Rett){r.x + 16, r.y + 10, 300, 20}, SINISTRA, T.testo, "Stai provando Nexus OS"); scrivi_in(f, SANS, 12.5, (Rett){r.x + 16, r.y + 30, 310, 18}, SINISTRA, T.tenue, "I file che crei spariscono quando spegni."); if (tasto(f, (Rett){r.x + 16, r.y + 52, 150, 28}, "disco", "Installa sul PC", PIENO)) nx_nexus("impostazioni", "4"); if (tasto(f, (Rett){r.x + r.l - 36, r.y + 8, 28, 28}, "x", NULL, PIATTO)) temporanea = false;
-  } static bool prima; if (prima && !m) { XLowerWindow(dpy, f->x); ordine_nuovo = true; } prima = m;
+  }
 }
 static void entra(Vista *w, const char *dir) { nx_nexus("esplora", dir); }
 static void tema_nuovo(void) { static bool ch; static char to[16], sc[PATH_MAX]; char n[PATH_MAX]; sfondo_leggi(n, sizeof n); if (ch != T.chiaro || strcmp(to, T.tonalita) || strcmp(sc, n)) { rifai_carta(); ch = T.chiaro; strcpy(to, T.tonalita); strcpy(sc, n); } for (int i = 0; i < n_cli; i++) colora_cornice(cli[i]); }
@@ -225,7 +254,7 @@ static void ogni_poco(void *d) { static int min = -1; time_t t = time(NULL); int
 
 // ---------------------------------------------------------------- eventi
 static void misura_nuova(int l, int a) {
-  if (l == SL && a == SA) return; SL = l; SA = a; rifai_tela(); rifai_carta(); fin_sposta(scriv, 0, 0, SL, SA); fin_sposta(barra, 0, SA - BARRA, SL, BARRA); double as = fmin(540, SA - BARRA - 8); fin_sposta(start, (SL - 580) / 2, SA - BARRA - as, 580, as); for (int i = 0; i < n_cli; i++) { Cli *c = cli[i]; if (c->max) metti(c, 1); else { if (c->x > SL - 80) c->x = SL - 80; if (c->y > SA - BARRA - 40) c->y = SA - BARRA - 40; if (c->l > SL - 16) { c->l = SL - 16; c->x = 8; } if (c->a > SA - BARRA - TITOLO - 16) { c->a = SA - BARRA - TITOLO - 16; c->y = TITOLO + 8; } sistema(c); } }
+  if (l == SL && a == SA) return; SL = l; SA = a; rifai_tela(); rifai_carta(); fin_sposta(scriv, 0, 0, SL, SA); fin_sposta(barra, 0, SA - BARRA, SL, BARRA); double as = fmin(540, SA - BARRA - 8); fin_sposta(start, (SL - 580) / 2, SA - BARRA - as, 580, as); for (int i = 0; i < n_cli; i++) { Cli *c = cli[i]; if (c->pieno) { c->l = SL; c->a = SA; sistema(c); } else if (c->max) metti(c, 1); else { if (c->x > SL - 80) c->x = SL - 80; if (c->y > SA - BARRA - 40) c->y = SA - BARRA - 40; if (c->l > SL - 16) { c->l = SL - 16; c->x = 8; } if (c->a > SA - BARRA - TITOLO - 16) { c->a = SA - BARRA - TITOLO - 16; c->y = TITOLO + 8; } sistema(c); } }
 }
 static int lato_presa(Cli *c, int x, int y) { int l = c->l + 2 + 2 * PRESA, a = c->a + TITOLO + 2 + 2 * PRESA, k = 16; return (x < k ? 1 : x > l - k ? 2 : 0) | (y < k ? 4 : y > a - k ? 8 : 0); }
 static void trascina(int x, int y) {
@@ -239,13 +268,43 @@ static void trascina(int x, int y) {
     c->sola = false; c->x = nx; c->y = ny; c->l = l; c->a = a; sistema(c);
   }
 }
-static void alt_tab(void) { static Cli *ordine[60]; static int n, k; static unsigned long ult; if (ult != contatore || n != n_cli) { n = 0; k = 0; for (unsigned long u = (unsigned long)-1; n < n_cli;) { Cli *b = NULL; for (int i = 0; i < n_cli; i++) if (cli[i]->usata < u && (!b || cli[i]->usata > b->usata)) b = cli[i]; if (!b) break; ordine[n++] = b; u = b->usata; } } if (n < 1) return; k = (k + 1) % n; for (int i = 0; i < n_cli; i++) if (cli[i] == ordine[k]) { porta_su(ordine[k]); break; } ult = contatore; }
+// ---------------------------------------------------------------- tasti di Windows
+// Alt+Tab (e Windows+Tab): finche' si tiene premuto Alt si vedono le finestre in un riquadro; lasciandolo si passa a quella scelta.
+static void disegna_giostra(Fin *f) {
+  riemp(f, (Rett){0, 0, f->l, f->a}, 18, velo(T.superficie, 0.97)); contorno(f, (Rett){0, 0, f->l, f->a}, 18, mescola(T.testo, T.bordo, 0.12), 1); int col = fmax(1, (f->l - 18) / 116);
+  for (int i = 0; i < alt.n; i++) { Cli *c = di_finestra(alt.v[i]); if (!c) continue; Rett r = {12 + i % col * 116, 12 + i / col * 112, 110, 106}; if (i == alt.k) { riemp(f, r, 12, T.scelto); iride(f, r, 12, 1.8); } icona_app(f, c->classe, r.x + 31, r.y + 14, 48); scrivi_in(f, i == alt.k ? MEDIO : SANS, 12.5, (Rett){r.x + 6, r.y + 74, 98, 22}, CENTRO, T.testo, c->titolo); }
+}
+static void alt_fine(bool vai) { alt.aperta = false; XUngrabKeyboard(dpy, CurrentTime); fin_mostra(giostra, false); Cli *c = vai && alt.n ? di_finestra(alt.v[alt.k]) : NULL; if (c) porta_su(c); else fuoco(attiva); }
+static void alt_tab(int verso, unsigned tasto_tenuto) {
+  if (alt.aperta) { alt.k = (alt.k + verso + alt.n) % alt.n; giostra->sporca = true; return; }
+  if (!n_cli) return;
+  apri_start(false); alt.n = 0; for (unsigned long u = (unsigned long)-1; alt.n < n_cli;) { Cli *b = NULL; for (int i = 0; i < n_cli; i++) if (cli[i]->usata < u && (!b || cli[i]->usata > b->usata)) b = cli[i]; if (!b) break; alt.v[alt.n++] = b->w; u = b->usata; }
+  if (!alt.n) return;
+  alt.k = !attiva ? 0 : verso > 0 ? 1 % alt.n : alt.n - 1; alt.aperta = true; int col = fmin(alt.n, fmax(1, (SL - 80) / 116)), righe = (alt.n + col - 1) / col, l = 24 + col * 116 - 6, a = 24 + righe * 112 - 6; fin_sposta(giostra, (SL - l) / 2, (SA - BARRA - a) / 2, l, a);
+  XGrabKeyboard(dpy, radice, False, GrabModeAsync, GrabModeAsync, CurrentTime); Window r, k; int x, y, p, q; unsigned m; XQueryPointer(dpy, radice, &r, &k, &x, &y, &p, &q, &m); if (tasto_tenuto && !(m & tasto_tenuto)) { alt_fine(true); return; }   // Alt gia' lasciato: si cambia subito
+  giostra->sporca = true; fin_mostra(giostra, true); sopra_a_tutto();
+}
+// Stamp salva lo schermo in Immagini (Alt+Stamp solo la finestra). Il file si scrive in un processo a parte, per non bloccare niente.
+static void schermata_salva(bool finestra) {
+  int x = 0, y = 0, l = SL, a = SA; if (finestra && attiva) { Cli *c = attiva; x = fmax(0, c->x - 1); y = fmax(0, c->y - (c->pieno ? 0 : TITOLO + 1)); l = fmin(SL, c->x + c->l + 1) - x; a = fmin(SA, c->y + c->a + 1) - y; } if (l < 1 || a < 1) return;
+  XImage *im = XGetImage(dpy, tela_pm, x, y, l, a, AllPlanes, ZPixmap); if (!im) return; char d[600], n[80], libero[300], p[1000]; time_t t = time(NULL); strftime(n, sizeof n, "Schermata %Y-%m-%d %H.%M.%S.png", localtime(&t)); casa("Immagini", d, sizeof d); nome_libero(d, n, libero, sizeof libero); snprintf(p, sizeof p, "%s/%s", d, libero);
+  if (im->bits_per_pixel == 32) { pid_t k = fork(); if (!k) { cairo_surface_t *s = cairo_image_surface_create_for_data((unsigned char *)im->data, CAIRO_FORMAT_RGB24, l, a, im->bytes_per_line); _exit(cairo_surface_write_to_png(s, p) != CAIRO_STATUS_SUCCESS); } avviso_breve(k > 0 ? "Schermata salvata nella cartella Immagini" : "Non sono riuscito a salvare la schermata"); } XDestroyImage(im);
+}
+static Window menu_di; static void comando_finestra(Fin *f, int k) { Cli *c = di_finestra(menu_di); if (!c) return; if (k == 1) metti(c, 0); else if (k == 2) riduci(c); else if (k == 3) metti(c, 1); else if (k == 4) pieno(c, !c->pieno); else chiudi(c); }
+static void menu_finestra(Cli *c) { bool g = c->max || c->sola; Voce v[] = {{"Ripristina", "annulla", NULL, 1, !g, 0}, {"Riduci a icona", "riduci", NULL, 2, 0, 0}, {"Ingrandisci", "adatta", NULL, 3, c->max || c->fissa, 0}, {"Schermo intero", "scrivania", "F11", 4, c->fissa, 0}, {0}, {"Chiudi", "x", "Alt+F4", 5, 0, 1}}; menu_di = c->w; apri_pop(c->x - 10, c->y - 8, false, v, 6, comando_finestra); }
 static bool tasto_globale(XKeyEvent *e) {
-  KeySym k = XkbKeycodeToKeysym(dpy, e->keycode, 0, 0); bool su = e->state & Mod4Mask;
+  KeySym k = XkbKeycodeToKeysym(dpy, e->keycode, 0, 0); bool su = e->state & Mod4Mask, sh = e->state & ShiftMask, ct = e->state & ControlMask;
+  if (alt.aperta) { if (k == XK_Escape) alt_fine(false); else if (k == XK_Tab || k == XK_Right) alt_tab(sh && k == XK_Tab ? -1 : 1, 0); else if (k == XK_Left) alt_tab(-1, 0); else if (k == XK_Return) alt_fine(true); return true; }
+  if (k == XK_F11) { solo_super = false; if (attiva) pieno(attiva, !attiva->pieno); return true; }
+  if (k == XK_Print && !su) { schermata_salva(e->state & Mod1Mask); return true; }
+  if (ct && (e->state & Mod1Mask) && k == XK_Delete) { apri_menu_sistema(); return true; }
+  if (ct && !sh && k == XK_Escape) { apri_start(!start->visibile); return true; }
   if (k == XK_Super_L || k == XK_Super_R) { solo_super = true; return true; } solo_super = false;
-  if (e->state & Mod1Mask) { if (k == XK_Tab) { alt_tab(); return true; } if (k == XK_F4) { if (attiva) chiudi(attiva); return true; } }
+  if (e->state & Mod1Mask) { if (k == XK_Tab) { alt_tab(sh ? -1 : 1, Mod1Mask); return true; } if (k == XK_F4) { if (attiva) chiudi(attiva); else apri_menu_sistema(); return true; } if (k == XK_space && attiva) { menu_finestra(attiva); return true; } }
   if (!su) return false;
-  if (k == XK_e) nx_nexus("esplora", NULL); else if (k == XK_i) nx_nexus("impostazioni", NULL); else if (k == XK_d) mostra_scrivania(); else if (attiva && k == XK_Up) metti(attiva, 1); else if (attiva && k == XK_Left) metti(attiva, 2); else if (attiva && k == XK_Right) metti(attiva, 3); else if (attiva && k == XK_Down) { if (attiva->max || attiva->sola) metti(attiva, 0); else riduci(attiva); } else return false;
+  if (k == XK_e) nx_nexus("esplora", NULL); else if (k == XK_i) nx_nexus("impostazioni", NULL); else if (k == XK_d) mostra_scrivania(); else if (k == XK_m) { if (sh ? !piu_recente(NULL) : piu_recente(NULL) != NULL) mostra_scrivania(); }
+  else if (k == XK_s || k == XK_q || k == XK_r) apri_start(true); else if (k == XK_x) apri_menu_sistema(); else if (k == XK_Tab) alt_tab(sh ? -1 : 1, Mod4Mask); else if (k >= XK_1 && k <= XK_9) programma_numero(k - XK_1);
+  else if (k == XK_Home) { for (int i = 0; i < n_cli; i++) if (cli[i] != attiva && !cli[i]->min) riduci(cli[i]); } else if (k == XK_Print) schermata_salva(false); else if (attiva && k == XK_Up) metti(attiva, 1); else if (attiva && k == XK_Left) metti(attiva, 2); else if (attiva && k == XK_Right) metti(attiva, 3); else if (attiva && k == XK_Down) { if (attiva->max || attiva->sola) metti(attiva, 0); else riduci(attiva); } else return false;
   return true;
 }
 static bool evento(XEvent *e) {
@@ -264,11 +323,12 @@ static bool evento(XEvent *e) {
     case PropertyNotify: if (e->xproperty.window == radice && e->xproperty.atom == XInternAtom(dpy, "_NEXUS_RESTA", False)) { uscita = 0; return true; } if ((c = di_finestra(e->xproperty.window))) { if (e->xproperty.atom == A[a_nome] || e->xproperty.atom == XA_WM_NAME) leggi_titolo(c); return true; } return false;
     case ClientMessage: if (e->xclient.message_type == A[a_attiva] && (c = di_finestra(e->xclient.window))) { porta_su(c); return true; } return false;
     case KeyPress: if (e->xkey.window == radice) { tasto_globale(&e->xkey); return true; } return false;
-    case KeyRelease: if (e->xkey.window == radice) { KeySym k = XkbKeycodeToKeysym(dpy, e->xkey.keycode, 0, 0); if ((k == XK_Super_L || k == XK_Super_R) && solo_super) { solo_super = false; apri_start(!start->visibile); } return true; } return false;
+    case KeyRelease: if (e->xkey.window == radice) { KeySym k = XkbKeycodeToKeysym(dpy, e->xkey.keycode, 0, 0); if (alt.aperta) { if (k == XK_Alt_L || k == XK_Alt_R || k == XK_Meta_L || k == XK_Super_L || k == XK_Super_R) alt_fine(true); return true; } if ((k == XK_Super_L || k == XK_Super_R) && solo_super) { solo_super = false; apri_start(!start->visibile); } return true; } return false;
     case MotionNotify: if (tira.tipo) { while (XCheckTypedEvent(dpy, MotionNotify, e)) {} trascina(e->xmotion.x_root, e->xmotion.y_root); return true; } for (int i = 0; i < n_cli; i++) if (cli[i]->presa == e->xmotion.window) { static const int cur[] = {0, CUR_ORIZZ, CUR_ORIZZ, 0, CUR_VERT, CUR_DIAG1, CUR_DIAG2, 0, CUR_VERT, CUR_DIAG2, CUR_DIAG1}; if (!cli[i]->fissa) XDefineCursor(dpy, cli[i]->presa, nx_cursore(cur[lato_presa(cli[i], e->xmotion.x, e->xmotion.y)])); return true; } return false;
     case ButtonRelease: if (tira.tipo) { XUngrabPointer(dpy, e->xbutton.time); int t = tira.tipo, ag = tira.aggancio; c = tira.c; tira.tipo = tira.aggancio = 0; if (t == 1 && tira.mosso) { if (ag) { c->px = tira.x; c->py = tira.y < TITOLO + 20 ? TITOLO + 30 : tira.y; c->pl = c->l; c->pa = c->a; metti(c, ag); c->px = (SL - c->pl) / 2; c->py = TITOLO + 40; } else sistema(c); } return true; } return false;
     case ButtonPress:
       if (start->visibile && e->xbutton.window != start->x && e->xbutton.window != barra->x) apri_start(false);
+      if (pop->visibile && e->xbutton.window != pop->x) { pop->menu.aperto = false; fin_mostra(pop, false); fuoco(attiva); }
       if (scriv->menu.aperto && e->xbutton.window != scriv->x) { scriv->menu.aperto = false; scriv->sporca = true; }
       if (e->xbutton.window == scriv->x) { if (attiva) fuoco(NULL); else XSetInputFocus(dpy, scriv->x, RevertToPointerRoot, CurrentTime); return false; }
       if ((c = di_finestra(e->xbutton.window))) { if (c != attiva) porta_su(c); XAllowEvents(dpy, ReplayPointer, e->xbutton.time); return true; }
@@ -289,8 +349,11 @@ int guscio(void) {
   Window r, p, *v = NULL; unsigned nv = 0; XQueryTree(dpy, radice, &r, &p, &v, &nv);   // finestre rimaste da prima (se il guscio e' ripartito)
   char d[600]; scriv = fin_nuova("Scrivania", "scrivania", SL, SA, SENZA_BORDI, disegna_scrivania, NULL); vista_nuova(&vista, scriv, SCRIVANIA, entra); vista_cartella(&vista, casa("Scrivania", d, sizeof d));
   barra = fin_nuova("Barra", "barra", SL, BARRA, SENZA_BORDI, disegna_barra, NULL); fin_sposta(barra, 0, SA - BARRA, SL, BARRA); double as = fmin(540, SA - BARRA - 8); start = fin_nuova("Start", "start", 580, as, FLUTTUA, disegna_start, NULL); fin_sposta(start, (SL - 580) / 2, SA - BARRA - as, 580, as);
-  char me[24]; leggi_num("/run/nexus/memoria", me, sizeof me); temporanea = !strcmp(me, "temporanea"); rifai_carta(); nx_evento = evento; nx_dopo = componi; nx_tema_cambiato = tema_nuovo; fin_mostra(scriv, true); XLowerWindow(dpy, scriv->x); fin_mostra(barra, true); XSetInputFocus(dpy, scriv->x, RevertToPointerRoot, CurrentTime);
+  char me[24]; leggi_num("/run/nexus/memoria", me, sizeof me); temporanea = !strcmp(me, "temporanea"); pop = fin_nuova("Menu", "menu", 200, 100, FLUTTUA, disegna_pop, NULL); nota = fin_nuova("Avviso", "avviso", 200, 44, FLUTTUA, disegna_nota, NULL); giostra = fin_nuova("Finestre", "finestre", 200, 150, FLUTTUA, disegna_giostra, NULL);
+  rifai_carta(); nx_evento = evento; nx_dopo = componi; nx_tema_cambiato = tema_nuovo; fin_mostra(scriv, true); XLowerWindow(dpy, scriv->x); fin_mostra(barra, true); XSetInputFocus(dpy, scriv->x, RevertToPointerRoot, CurrentTime);
   for (unsigned i = 0; i < nv; i++) { strato_nuovo(v[i]); XWindowAttributes w; if (XGetWindowAttributes(dpy, v[i], &w) && w.map_state == IsViewable && !w.override_redirect) gestisci(v[i]); } if (v) XFree(v);
-  static const unsigned bl[] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask}; for (int i = 0; i < 4; i++) { XGrabKey(dpy, XKeysymToKeycode(dpy, XK_Super_L), bl[i], radice, True, GrabModeAsync, GrabModeAsync); XGrabKey(dpy, XKeysymToKeycode(dpy, XK_Super_R), bl[i], radice, True, GrabModeAsync, GrabModeAsync); XGrabKey(dpy, XKeysymToKeycode(dpy, XK_Tab), Mod1Mask | bl[i], radice, True, GrabModeAsync, GrabModeAsync); XGrabKey(dpy, XKeysymToKeycode(dpy, XK_F4), Mod1Mask | bl[i], radice, True, GrabModeAsync, GrabModeAsync); }
+  static const unsigned bl[] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask};
+  static const struct { KeySym k; unsigned m; } G[] = {{XK_F11, 0}, {XK_Print, 0}, {XK_Print, Mod1Mask}, {XK_Tab, Mod1Mask | ShiftMask}, {XK_space, Mod1Mask}, {XK_Escape, ControlMask}, {XK_Delete, ControlMask | Mod1Mask}}; for (size_t j = 0; j < sizeof G / sizeof *G; j++) for (int i = 0; i < 4; i++) XGrabKey(dpy, XKeysymToKeycode(dpy, G[j].k), G[j].m | bl[i], radice, False, GrabModeAsync, GrabModeAsync);
+  for (int i = 0; i < 4; i++) { XGrabKey(dpy, XKeysymToKeycode(dpy, XK_Super_L), bl[i], radice, False, GrabModeAsync, GrabModeAsync); XGrabKey(dpy, XKeysymToKeycode(dpy, XK_Super_R), bl[i], radice, False, GrabModeAsync, GrabModeAsync); XGrabKey(dpy, XKeysymToKeycode(dpy, XK_Tab), Mod1Mask | bl[i], radice, False, GrabModeAsync, GrabModeAsync); XGrabKey(dpy, XKeysymToKeycode(dpy, XK_F4), Mod1Mask | bl[i], radice, False, GrabModeAsync, GrabModeAsync); }
   nx_ogni(1000, ogni_poco, NULL); nx_ogni(250, controlla_uscita, NULL); nx_ciclo(); return 0;
 }

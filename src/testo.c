@@ -58,6 +58,7 @@ static void muovi(Testo *t, size_t p, bool sh) { t->cur = p; if (!sh) t->sel = p
 static void tasti(Fin *f, Testo *t, Rett z) {
   KeySym k = f->tasto; if (!k || (f->sopra_attivo && !f->in_sopra)) return;
   bool sh = f->mod & ShiftMask, ct = f->mod & ControlMask, alt = f->mod & Mod1Mask; if (k >= XK_A && k <= XK_Z) k += 32;
+  if (k == XK_Insert && ct) k = XK_c; else if (k == XK_Insert && sh) { ct = true; sh = false; k = XK_v; } else if (k == XK_Delete && sh && t->cur != t->sel) { ct = true; sh = false; k = XK_x; }   // le scorciatoie vecchie, ancora usate
   int r = riga_di(t, t->cur), pag = fmax(1, floor(z.a / alta(t)) - 1); bool scelto = t->cur != t->sel, fatto = true;
   int d = k == XK_Up ? -1 : k == XK_Down ? 1 : k == XK_Prior ? -pag : k == XK_Next ? pag : 0;
   if (d) { if (t->vuole_x < 0) t->vuole_x = x_di(t, r, t->cur); double x = t->vuole_x; int q = r + d; muovi(t, q < 0 ? 0 : q >= t->nr ? t->n : punto(t, q, x), sh); t->vuole_x = x; f->tasto = 0; f->testo[0] = 0; return; }

@@ -62,7 +62,7 @@ static void percorso(Rett r) {
 static void nuovo(Fin *x, int k) { vista_comando(&v, k); }
 static void disegna(Fin *x) {
   char c[PATH_MAX]; double lat = f->l < 640 ? 0 : 200;
-  if (f->prova && !f->sopra_attivo && f->fuoco != &v.nome) { if (premuto(f, XK_Left, Mod1Mask) && qui > 0) { vai(storia[--qui], false); return; } if (premuto(f, XK_Right, Mod1Mask) && qui < n_storia - 1) { vai(storia[++qui], false); return; } if (premuto(f, XK_Up, Mod1Mask) || (!f->fuoco && premuto(f, XK_BackSpace, 0))) { su(); return; } if (premuto(f, XK_f, ControlMask)) f->fuoco = &cerca; if (f->fuoco == &cerca && premuto(f, XK_Escape, 0)) { campo_metti(&cerca, ""); vista_filtra(&v, ""); f->fuoco = NULL; } }
+  if (f->prova && !f->sopra_attivo && f->fuoco != &v.nome) { if (premuto(f, XK_Left, Mod1Mask) && qui > 0) { vai(storia[--qui], false); return; } if (premuto(f, XK_Right, Mod1Mask) && qui < n_storia - 1) { vai(storia[++qui], false); return; } if (premuto(f, XK_Up, Mod1Mask) || (!f->fuoco && premuto(f, XK_BackSpace, 0))) { su(); return; } if (premuto(f, XK_f, ControlMask) || premuto(f, XK_e, ControlMask) || premuto(f, XK_F3, 0)) { f->fuoco = &cerca; cerca.sel = 0; cerca.cur = strlen(cerca.t); } if (premuto(f, XK_n, ControlMask)) nx_nexus("esplora", questo_pc ? "pc:" : v.dir); if (premuto(f, XK_w, ControlMask)) { fin_elimina(f); return; } if (premuto(f, XK_2, ControlMask | ShiftMask)) v.modo = GRIGLIA; if (premuto(f, XK_6, ControlMask | ShiftMask)) v.modo = ELENCO; if (f->fuoco == &cerca && premuto(f, XK_Escape, 0)) { campo_metti(&cerca, ""); vista_filtra(&v, ""); f->fuoco = NULL; } }
   riemp(f, (Rett){0, 0, f->l, f->a}, 0, T.sfondo);
   if (lat) {
     riemp(f, (Rett){0, 0, lat, f->a}, 0, T.laterale); riemp(f, (Rett){lat - 1, 0, 1, f->a}, 0, T.bordo); double y = 12;
