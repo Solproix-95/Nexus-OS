@@ -1,0 +1,53 @@
+#!/bin/sh
+# Il servizio di sistema: tiene l'elenco dei dischi e fa le poche cose che richiedono l'amministratore. Il desktop gli parla
+# scrivendo in /run/nexus/comandi. Accetta solo i comandi qui sotto, e solo sui dischi che ha elencato lui.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+D=/run/nexus/dischi
+pulito() { printf '%s' "$1" | tr -d '|/\\\n\r' | tr -cd '[:print:]\200-\377' | cut -c1-40; }
+# Una riga per partizione: dispositivo|nome|tipo|byte|1 se si stacca|dove e' montato
+elenca() {
+  mio=$(cat /run/nexus/disco-dati /run/nexus/disco-sistema 2>/dev/null)
+  for g in /sys/class/block/sd* /sys/class/block/mmcblk* /sys/class/block/nvme* /sys/class/block/sr*; do
+    [ -e "$g/size" ] || continue; d=${g##*/}; case " $(echo $mio) " in *" $d "*) continue;; esac
+    [ -e $g/${d}1 ] || [ -e $g/${d}p1 ] && continue   # contano le partizioni, non il disco intero
+    s=$(cat $g/size); [ "$s" -gt 4000 ] || continue
+    LABEL= TYPE=; eval "$(blkid -o export /dev/$d 2>/dev/null | sed -n "s/'//g;s/^\(LABEL\|TYPE\)=\(.*\)/\1='\2'/p")"
+    case $TYPE in vfat|ntfs|exfat|ext2|ext3|ext4|iso9660) ;; *) continue;; esac
+    [ "$LABEL" = NEXUS-DATI ] && continue
+    base=$g; [ -e $g/partition ] && base=$(readlink -f $g/..); r=$(cat $base/removable 2>/dev/null); readlink -f $base | grep -q /usb && r=1
+    n=$(pulito "$LABEL"); [ "$n" ] || case $TYPE/$r in ntfs/0) n="Disco di Windows";; */1) n="Chiavetta USB";; *) n="Disco $d";; esac
+    m=$(awk -v d=/dev/$d '$1==d{print $2; exit}' /proc/mounts); echo "$d|$n|$TYPE|$((s * 512))|${r:-0}|$m"
+  done
+}
+# I dischi interi su cui si puo' installare: dispositivo|modello|byte|cosa c'e' dentro
+interi() {
+  mio=$(cat /run/nexus/disco-dati /run/nexus/disco-sistema 2>/dev/null)
+  for g in /sys/class/block/sd[a-z] /sys/class/block/mmcblk[0-9] /sys/class/block/nvme[0-9]n[0-9]; do
+    [ -e "$g/size" ] || continue; d=${g##*/}; no=; for x in $mio; do case $x in $d*) no=1;; esac; done; [ $no ] && continue
+    s=$(cat $g/size); [ "$s" -gt 2000000 ] || continue; n=$(pulito "$(cat $g/device/model 2>/dev/null)"); c=vuoto; for q in $g/${d}*; do [ -e $q ] && c=dati; done
+    grep "^$d" $D | grep -q '|ntfs|' && c=windows; echo "$d|${n:-Disco}|$((s * 512))|$c"
+  done
+}
+aggiorna() { interi >$D-interi.n; chmod 644 $D-interi.n; mv $D-interi.n $D-interi; elenca >$D.n; cmp -s $D.n $D 2>/dev/null || { chmod 644 $D.n; mv $D.n $D; }; }
+monta() {
+  r=$(grep "^$1|" $D) || return; IFS='|' read -r d n t b s m <<F
+$r
+F
+  [ -z "$m" ] || return; p=/media/$d; mkdir -p $p; o=nosuid,nodev,noexec,noatime; [ "$s" = 1 ] || o=$o,ro   # i dischi interni (Windows) si aprono solo in lettura
+  case $t in vfat) o=$o,uid=1000,gid=1000,umask=077,flush,utf8;; exfat) modprobe exfat; o=$o,uid=1000,gid=1000,umask=077;; ntfs) modprobe ntfs3; t=ntfs3; o=$o,uid=1000,gid=1000,umask=077;; iso9660) o=$o,ro;; esac
+  mount -t $t -o $o /dev/$d $p || rmdir $p
+}
+smonta() { grep -q "^$1|" $D && { sync; umount /media/$1 && rmdir /media/$1; }; }
+# Quando una chiavetta viene tolta senza espellerla, la sua cartella vuota sparisce.
+orfani() { for p in /media/*; do [ -d "$p" ] && [ ! -e /sys/class/block/${p##*/} ] && { umount -l $p 2>/dev/null; rmdir $p; }; done; }
+exec 3<>/run/nexus/comandi; prima=
+while :; do
+  ora=$(echo /sys/class/block/*); [ "$ora" = "$prima" ] || { sleep 1; orfani; aggiorna; prima=$ora; }
+  if read -r -t 2 c x resto <&3; then
+    case $c in
+      spegni) sync; poweroff;; riavvia) sync; reboot;;
+      monta) monta "$x"; aggiorna;; smonta) smonta "$x"; aggiorna;;
+      installa) /usr/share/nexus/installa "$x";;
+    esac
+  fi
+done

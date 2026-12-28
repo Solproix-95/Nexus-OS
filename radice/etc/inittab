@@ -1,0 +1,6 @@
+# Chi fa partire cosa: prima il preparativo, poi il servizio dei dischi e la sessione grafica (se cadono, ripartono).
+::sysinit:/etc/init.d/avvio
+::respawn:/usr/share/nexus/servizio
+::respawn:/usr/share/nexus/sessione
+::shutdown:/etc/init.d/spegnimento
+::ctrlaltdel:/sbin/reboot

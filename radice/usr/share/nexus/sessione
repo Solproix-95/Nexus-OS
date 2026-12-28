@@ -1,0 +1,11 @@
+#!/bin/sh
+# Fa partire lo schermo (Xorg) e il desktop. Il desktop gira come "utente", mai come amministratore.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin TZ=CET-1CEST,M3.5.0,M10.5.0/3 LANG=C.UTF-8 HOME=/home/utente DISPLAY=:0 XAUTHORITY=/run/nexus/schermo.auth
+[ -e /run/nexus/riprova ] && sleep 2; touch /run/nexus/riprova
+rm -f $XAUTHORITY; (umask 077; xauth -q add :0 . $(head -c16 /dev/urandom | hexdump -v -e '1/1 "%02x"')) 2>/dev/null; chown utente $XAUTHORITY
+Xorg :0 vt7 -auth $XAUTHORITY -nolisten tcp -noreset -background none -quiet -logfile /run/nexus/schermo.log >/dev/null 2>&1 & X=$!
+n=0; until [ -S /tmp/.X11-unix/X0 ] || [ $n -gt 60 ] || ! kill -0 $X 2>/dev/null; do sleep 0.5; n=$((n+1)); done
+k=$(cat $HOME/.config/nexus/tastiera 2>/dev/null); case $k in us|gb|fr|de|es) setxkbmap $k;; *) setxkbmap it;; esac
+# se il desktop si chiude per un errore riparte subito, e le finestre aperte restano dove sono
+while kill -0 $X 2>/dev/null; do cd $HOME; /usr/bin/nexus >>/run/nexus/desktop.log 2>&1; sleep 1; done
+wait $X

@@ -1,0 +1,62 @@
+#!/bin/busybox sh
+# Il primo programma che parte dopo il kernel. Trova Nexus OS (chiavetta, CD o disco), lo monta in sola lettura e decide dove stanno i file dell'utente:
+#  - sul disco dove Nexus OS e' installato, oppure in una partizione chiamata NEXUS-DATI: restano per sempre;
+#  - se non c'e' (per esempio partendo da un CD): in memoria, e la scrivania lo dice chiaramente.
+/bin/busybox --install -s /bin
+export PATH=/bin:/sbin
+mount -t proc proc /proc; mount -t sysfs sys /sys; mount -t devtmpfs dev /dev 2>/dev/null
+exec >/dev/tty1 2>&1 </dev/tty1
+printf '\033[2J\033[H\033[?25l\n\n\n\n\n\n\n\n\n                                  Nexus OS\n\n                              Avvio in corso...\n'
+opzione() { for o in $(cat /proc/cmdline); do case $o in "$1") echo si;; "$1"=*) echo "${o#*=}";; esac; done; }
+aiuto() { printf '\n   %s\n   Spegni il PC tenendo premuto il tasto di accensione e riprova.\n' "$1"; [ "$(opzione nexus.debug)" ] && exec sh; while :; do sleep 60; done; }
+
+VERSIONE=$(cat /versione); mkdir -p /mezzo /sotto /sopra /nuova /prova
+# Si cerca il sistema per 40 secondi: le chiavette e i CD vecchi ci mettono un po' a svegliarsi.
+trova_mezzo() {
+  for g in /sys/class/block/*; do
+    d=${g##*/}; case $d in loop*|ram*|zram*|fd*) continue;; esac
+    [ "$(cat $g/size 2>/dev/null || echo 0)" -gt 20000 ] || continue
+    [ -e $g/${d}1 ] && continue   # si usa la partizione, non il disco intero: se no le altre partizioni resterebbero bloccate
+    for t in ext4 iso9660 vfat; do
+      mount -t $t -o ro /dev/$d /prova 2>/dev/null || continue
+      if [ "$(cat /prova/nexus/versione 2>/dev/null)" = "$VERSIONE" ] && [ -f /prova/nexus/sistema.sfs ]; then umount /prova; MEZZO=$d; TIPO=$t; return 0; fi
+      umount /prova; break
+    done
+  done; return 1
+}
+n=0; until trova_mezzo; do n=$((n+1)); [ $n -gt 40 ] && aiuto "Non trovo il disco di Nexus OS."; sleep 1; done
+
+# Partendo da una chiavetta, lo spazio che avanza diventa il posto dei file (una volta sola, e solo su quella chiavetta:
+# si scrive soltanto se le ultime due righe della sua tabella delle partizioni sono vuote).
+prepara_chiavetta() {
+  case $MEZZO in sd*) ;; *) return;; esac
+  disco=${MEZZO%%[0-9]*}; [ "$(cat /sys/class/block/$disco/removable)" = 1 ] || return
+  [ -e /sys/class/block/${disco}4 ] && return
+  [ "$(dd if=/dev/$disco bs=1 skip=478 count=32 2>/dev/null | tr -d '\0' | wc -c)" = 0 ] || return
+  [ "$(dd if=/dev/$disco bs=1 skip=510 count=2 2>/dev/null | hexdump -v -e '1/1 "%02x"')" = 55aa ] || return
+  tot=$(cat /sys/class/block/$disco/size); inizio=$(( ($(cat /nexus-settori) + 4095) / 2048 * 2048 )); q=$((tot - inizio - 2048)); [ $q -gt 131072 ] || return   # almeno 64 MB
+  [ $q -gt 4294967000 ] && q=4294967000
+  le32() { printf "\\$(printf %03o $(($1 & 255)))\\$(printf %03o $(($1 >> 8 & 255)))\\$(printf %03o $(($1 >> 16 & 255)))\\$(printf %03o $(($1 >> 24 & 255)))"; }
+  { printf '\000\376\377\377\203\376\377\377'; le32 $inizio; le32 $q; } | dd of=/dev/$disco bs=1 seek=494 conv=notrunc 2>/dev/null
+  sync; blockdev --rereadpt /dev/$disco 2>/dev/null; sleep 1; [ -b /dev/${disco}4 ] || return
+  echo "                    Preparo la chiavetta per i tuoi file..."; mke2fs -q -t ext4 -m 1 -L NEXUS-DATI /dev/${disco}4 </dev/null >/dev/null 2>&1
+}
+[ $TIPO = iso9660 ] && prepara_chiavetta
+
+if [ $TIPO = ext4 ]; then e2fsck -p /dev/$MEZZO >/dev/null 2>&1; mount -t ext4 -o noatime /dev/$MEZZO /mezzo || mount -t ext4 -o ro /dev/$MEZZO /mezzo || aiuto "Il disco non si legge bene."; else mount -t $TIPO -o ro /dev/$MEZZO /mezzo || aiuto "Il disco non si legge bene."; fi
+mount -t squashfs -o loop,ro /mezzo/nexus/sistema.sfs /sotto || aiuto "Nexus OS su questo disco e' rovinato: va ricopiato."
+mount -t tmpfs -o size=25%,mode=755 sopra /sopra; mkdir -p /sopra/f /sopra/l
+mount -t overlay -o lowerdir=/sotto,upperdir=/sopra/f,workdir=/sopra/l sistema /nuova || aiuto "Il sistema non parte."
+mkdir -p /nuova/run /nuova/tmp /nuova/home; mount -t tmpfs -o mode=755,size=32m run /nuova/run; mkdir -p /nuova/run/nexus/mezzo /nuova/run/nexus/dati; mount --move /mezzo /nuova/run/nexus/mezzo
+
+# Dove stanno i file dell'utente
+dove=temporanea
+if [ $TIPO = ext4 ] && [ -d /nuova/run/nexus/mezzo/dati ] && touch /nuova/run/nexus/mezzo/dati/.prova 2>/dev/null; then mount --bind /nuova/run/nexus/mezzo/dati /nuova/home && dove=disco; echo $MEZZO >/nuova/run/nexus/disco-dati
+else
+  p=$(findfs LABEL=NEXUS-DATI 2>/dev/null)
+  if [ -b "$p" ]; then e2fsck -p $p >/dev/null 2>&1; if mount -t ext4 -o noatime,nosuid,nodev $p /nuova/run/nexus/dati; then mkdir -p /nuova/run/nexus/dati/dati; mount --bind /nuova/run/nexus/dati/dati /nuova/home && dove=disco; echo ${p#/dev/} >/nuova/run/nexus/disco-dati; fi; fi
+fi
+[ $dove = disco ] || mount -t tmpfs -o size=40%,mode=755 casa /nuova/home
+echo $dove >/nuova/run/nexus/memoria; echo $MEZZO >/nuova/run/nexus/disco-sistema
+mount --move /proc /nuova/proc; mount --move /sys /nuova/sys; mount --move /dev /nuova/dev
+exec switch_root /nuova /sbin/init </nuova/dev/console >/nuova/dev/console 2>&1
