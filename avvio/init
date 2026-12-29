@@ -16,7 +16,7 @@ trova_mezzo() {
   for g in /sys/class/block/*; do
     d=${g##*/}; case $d in loop*|ram*|zram*|fd*) continue;; esac
     [ "$(cat $g/size 2>/dev/null || echo 0)" -gt 20000 ] || continue
-    [ -e $g/${d}1 ] && continue   # si usa la partizione, non il disco intero: se no le altre partizioni resterebbero bloccate
+    { [ -e $g/${d}1 ] || [ -e $g/${d}p1 ]; } && continue   # si usa la partizione, non il disco intero: se no le altre partizioni resterebbero bloccate
     for t in ext4 iso9660 vfat; do
       mount -t $t -o ro /dev/$d /prova 2>/dev/null || continue
       if [ "$(cat /prova/nexus/versione 2>/dev/null)" = "$VERSIONE" ] && [ -f /prova/nexus/sistema.sfs ]; then umount /prova; MEZZO=$d; TIPO=$t; return 0; fi

@@ -2,5 +2,5 @@
 # Apre Firefox, con i colori e le cartelle di Nexus OS. Gira come l'utente.
 [ -f $HOME/.config/user-dirs.dirs ] || { mkdir -p $HOME/.config; printf 'XDG_DESKTOP_DIR="$HOME/Desktop"\nXDG_DOWNLOAD_DIR="$HOME/Scaricati"\nXDG_DOCUMENTS_DIR="$HOME/Documenti"\nXDG_PICTURES_DIR="$HOME/Immagini"\nXDG_MUSIC_DIR="$HOME/Musica"\nXDG_VIDEOS_DIR="$HOME/Video"\n' >$HOME/.config/user-dirs.dirs; }
 case $(cat $HOME/.config/nexus/aspetto 2>/dev/null) in chiaro*) export GTK_THEME=Adwaita;; *) export GTK_THEME=Adwaita:dark;; esac
-export MOZ_CRASHREPORTER_DISABLE=1 MOZ_ENABLE_WAYLAND=0 GDK_BACKEND=x11 NO_AT_BRIDGE=1 LANG=it_IT.UTF-8 LANGUAGE=it
+export XCURSOR_THEME=default XCURSOR_SIZE=24 MOZ_CRASHREPORTER_DISABLE=1 MOZ_ENABLE_WAYLAND=0 GDK_BACKEND=x11 NO_AT_BRIDGE=1 LANG=it_IT.UTF-8 LANGUAGE=it
 exec firefox-esr "$@"

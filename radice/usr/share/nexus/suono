@@ -1,0 +1,15 @@
+#!/bin/sh
+# Prepara l'audio: sceglie la scheda giusta (non l'HDMI, se c'e' altro), toglie il muto che ALSA mette di partenza, e scrive l'elenco in /run/nexus/suono.
+#   suono            all'avvio e quando si collega una scheda        suono scegli <numero>   quella scelta nelle Impostazioni (si ricorda il nome)
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+R=/run/nexus/suono; P=/home/.scheda-audio; nome() { k=$(sed -n 's/^Codec: //p' /proc/asound/card$1/codec#* 2>/dev/null | grep -viE 'hdmi|displayport' | head -1); [ "$k" ] || k=$(sed -n "s/^ *$1 \[[^]]*\]: .* - //p" /proc/asound/cards | head -1); echo "$k" | tr -d '|'; }   # per le schede HDA il nome vero e' quello del codec (Realtek ALC...)
+analogica() { for i in /proc/asound/card$1/pcm*p/info; do [ -e $i ] && ! grep -qiE '^(id|name): .*(HDMI|DisplayPort)' $i && { d=${i%/info}; d=${d##*/pcm}; echo ${d%p}; return 0; }; done; return 1; }
+[ "$1" = scegli ] && [ -e /proc/asound/card$2 ] && nome $2 >$P
+voluta=$(cat $P 2>/dev/null); scelta=; dev=0; prima=; : >$R.n
+for c in /proc/asound/card[0-9]*; do [ -e $c/id ] || continue; n=${c##*card}; ls $c/pcm*p >/dev/null 2>&1 || continue; d=$(analogica $n) || d=; [ "$voluta" ] && [ "$(nome $n)" = "$voluta" ] && { scelta=$n; dev=${d:-0}; }; [ -z "$prima" ] && [ "$d" ] && { prima=$n; pd=$d; }; [ -z "$ultima" ] && { ultima=$n; ud=$(ls -d $c/pcm*p | head -1 | sed 's/.*pcm//;s/p$//'); }; done
+[ "$scelta" ] || { if [ "$prima" ]; then scelta=$prima; dev=$pd; else scelta=$ultima; dev=${ud:-0}; fi; }
+if [ "$scelta" ]; then
+  printf 'defaults.pcm.card %s\ndefaults.pcm.device %s\ndefaults.ctl.card %s\n' $scelta $dev $scelta >/etc/asound.conf.n; chmod 644 /etc/asound.conf.n; mv /etc/asound.conf.n /etc/asound.conf
+  for k in Master Front Speaker 'Speaker+LO' Headphone 'Headphone+LO' 'Line Out' 'Master Mono' Surround Center LFE 'Bass Speaker' PCM Digital DAC; do amixer -c $scelta -q sset "$k" 85% unmute 2>/dev/null; done; for k in IEC958 'IEC958,1' 'IEC958,2'; do amixer -c $scelta -q sset "$k" unmute 2>/dev/null; done
+fi
+for c in /proc/asound/card[0-9]*; do [ -e $c/id ] || continue; ls $c/pcm*p >/dev/null 2>&1 || continue; n=${c##*card}; echo "$n|$(nome $n)|$([ "$n" = "$scelta" ] && echo 1 || echo 0)" >>$R.n; done; chmod 644 $R.n; mv $R.n $R

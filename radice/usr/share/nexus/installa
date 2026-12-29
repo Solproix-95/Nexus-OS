@@ -10,13 +10,23 @@ g=/sys/class/block/$d; [ -e $g/size ] && [ ! -e $g/partition ] || male "Il disco
 for x in $(cat /run/nexus/disco-dati /run/nexus/disco-sistema 2>/dev/null); do case $x in $d*) male "Stai usando Nexus OS proprio da questo disco.";; esac; done
 [ "$(cat $g/size)" -gt 2000000 ] || male "Il disco e' troppo piccolo: serve almeno 1 GB."
 dici "passo 1"; for p in $(awk -v d=/dev/$d 'index($1,d)==1{print $2}' /proc/mounts); do umount $p || male "Il disco e' in uso: chiudi le finestre che lo mostrano."; done
-wipefs -aq /dev/$d 2>/dev/null; printf 'label: dos\nstart=2048, type=83, bootable\n' | sfdisk -q --wipe always /dev/$d >/dev/null 2>&1 || male "Il disco non si lascia scrivere."
-udevadm settle --timeout=10; case $d in sd*) p=${d}1;; *) p=${d}p1;; esac; [ -b /dev/$p ] || male "Il disco non risponde."
+# Due modi di partire: i PC vecchi (BIOS) con una partizione sola; quelli moderni (UEFI) vogliono anche una piccola partizione EFI.
+UEFI=; [ -d /sys/firmware/efi ] && [ -f /usr/share/nexus/BOOTX64.EFI ] && UEFI=si; case $d in sd*) z=$d;; *) z=${d}p;; esac; wipefs -aq /dev/$d 2>/dev/null
+if [ $UEFI ]; then printf 'label: gpt\nstart=2048, size=204800, type=U, name=EFI\ntype=L, name=NexusOS\n' | sfdisk -q --wipe always /dev/$d >/dev/null 2>&1 || male "Il disco non si lascia scrivere."; p=${z}2
+else printf 'label: dos\nstart=2048, type=83, bootable\n' | sfdisk -q --wipe always /dev/$d >/dev/null 2>&1 || male "Il disco non si lascia scrivere."; p=${z}1; fi
+udevadm settle --timeout=10; [ -b /dev/$p ] || sleep 2; [ -b /dev/$p ] || male "Il disco non risponde."
 dici "passo 2"; mkfs.ext4 -q -F -O ^64bit,^metadata_csum -m 1 -L NEXUS-DATI /dev/$p >/dev/null 2>&1 || male "Il disco non si lascia preparare."
 mkdir -p $Q; mount -t ext4 /dev/$p $Q || male "Il disco non si apre."
 dici "passo 3"; mkdir -p $Q/nexus $Q/dati $Q/avvio; cp $M/nexus/sistema.sfs $M/nexus/versione $Q/nexus/ && cp $M/avvio/vmlinuz $M/avvio/initramfs $Q/avvio/ || male "Copia non riuscita: il disco potrebbe essere rovinato."
 cmp $M/nexus/sistema.sfs $Q/nexus/sistema.sfs || male "La copia non e' uguale all'originale: il disco potrebbe essere rovinato."
-dici "passo 4"; cp /usr/share/syslinux/menu.c32 /usr/share/syslinux/libutil.c32 $Q/avvio/; sed 's,/avvio/,/avvio/,' /usr/share/nexus/extlinux.conf >$Q/avvio/extlinux.conf
-extlinux --install $Q/avvio >/dev/null 2>&1 && dd if=/usr/share/syslinux/mbr.bin of=/dev/$d bs=440 count=1 conv=notrunc 2>/dev/null || male "Non riesco a rendere avviabile il disco."
+dici "passo 4"
+if [ $UEFI ]; then
+  cp /usr/share/nexus/grub.cfg $Q/avvio/ && cp $M/avvio/carattere.pf2 $Q/avvio/ 2>/dev/null; mkfs.vfat -F 32 -n NEXUS-EFI /dev/${z}1 >/dev/null 2>&1 || male "La partizione di avvio non si lascia preparare."; mkdir -p /run/nexus/efi; mount -t vfat /dev/${z}1 /run/nexus/efi || male "La partizione di avvio non si apre."
+  mkdir -p /run/nexus/efi/EFI/BOOT /run/nexus/efi/EFI/nexus; cp /usr/share/nexus/BOOTX64.EFI /run/nexus/efi/EFI/BOOT/BOOTX64.EFI && cp /usr/share/nexus/BOOTX64.EFI /run/nexus/efi/EFI/nexus/nexus.efi || { umount /run/nexus/efi; male "Non riesco a rendere avviabile il disco."; }
+  sync; umount /run/nexus/efi; mount -t efivarfs efivarfs /sys/firmware/efi/efivars 2>/dev/null
+  for b in $(efibootmgr 2>/dev/null | sed -n 's/^Boot\([0-9A-F]*\)\*\{0,1\} Nexus OS.*/\1/p'); do efibootmgr -q -b $b -B; done; efibootmgr -q -c -d /dev/$d -p 1 -L "Nexus OS" -l '\EFI\nexus\nexus.efi' >/dev/null 2>&1   # se non riesce parte lo stesso da EFI/BOOT
+fi
+cp /usr/share/syslinux/menu.c32 /usr/share/syslinux/libutil.c32 $Q/avvio/; sed 's,/avvio/,/avvio/,' /usr/share/nexus/extlinux.conf >$Q/avvio/extlinux.conf
+[ $UEFI ] || { extlinux --install $Q/avvio >/dev/null 2>&1 && dd if=/usr/share/syslinux/mbr.bin of=/dev/$d bs=440 count=1 conv=notrunc 2>/dev/null; } || male "Non riesco a rendere avviabile il disco."
 cp -a /home/. $Q/dati/ || male "Non riesco a copiare i tuoi file."   # quello che hai creato finora viene con te
 sync; umount $Q; dici "fatto"

@@ -52,14 +52,15 @@ orfani() { for p in /media/*; do [ -d "$p" ] && [ ! -e /sys/class/block/${p##*/}
 exec 3<>/run/nexus/comandi; prima=; giri=0; /usr/share/nexus/prestazioni ricorda
 while :; do
   giri=$((giri + 1)); [ $giri -ge 300 ] && { giri=0; date +%s >/home/.ora; }   # ogni 10 minuti ci si segna l'ora, per chi ha la pila scarica
-  ora=$(echo /sys/class/block/* /sys/bus/usb/devices/*); [ "$ora" = "$prima" ] || { sleep 1; orfani; aggiorna; prima=$ora; componenti & }
+  ora=$(echo /sys/class/block/* /sys/bus/usb/devices/*); schede=$(echo /proc/asound/card[0-9]*); [ "$schede" = "$schede_prima" ] || { schede_prima=$schede; /usr/share/nexus/suono; }; [ "$ora" = "$prima" ] || { sleep 1; orfani; aggiorna; prima=$ora; componenti & }
   if read -r -t 2 c x resto <&3; then
     case $c in
       spegni) sync; poweroff;; riavvia) sync; reboot;;
       monta) monta "$x"; aggiorna;; smonta) smonta "$x"; aggiorna;;
       installa) /usr/share/nexus/installa "$x"; aggiorna;;
       aggiorna) grep -q "^$x|" $D-nexus && /usr/share/nexus/aggiorna-pc "$x"; aggiorna;;
-      componenti) componenti;; prestazioni) /usr/share/nexus/prestazioni "$x";;
+      componenti) componenti;; prestazioni) /usr/share/nexus/prestazioni "$x";; suono) case $x in [0-9]|[1-9][0-9]) /usr/share/nexus/suono scegli $x;; esac;;
+      luce) for b in /sys/class/backlight/*; do [ -e $b/brightness ] || continue; m=$(cat $b/max_brightness); v=$(cat $b/brightness); s=$((m / 12 + 1)); [ $x = su ] && v=$((v + s)) || v=$((v - s)); [ $v -gt $m ] && v=$m; [ $v -lt $((m / 25 + 1)) ] && v=$((m / 25 + 1)); echo $v >$b/brightness; done;;
       wifi-cerca) /usr/share/nexus/rete cerca;; wifi-collega) /usr/share/nexus/rete collega "$x" "$resto";; wifi-dimentica) /usr/share/nexus/rete dimentica "$x";;
       ora) echo "$x $resto" | grep -Eq '^20[0-9][0-9]-[01][0-9]-[0-3][0-9] [0-2][0-9]:[0-5][0-9]$' && TZ=CET-1CEST,M3.5.0,M10.5.0/3 date -s "$x $resto" >/dev/null && { TZ=CET-1CEST,M3.5.0,M10.5.0/3 hwclock -w -l; rm -f /run/nexus/ora-dubbia; date +%s >/home/.ora; };;
     esac

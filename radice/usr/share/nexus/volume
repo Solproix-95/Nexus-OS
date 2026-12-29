@@ -1,0 +1,4 @@
+#!/bin/sh
+# Cambia il volume (lo lancia il desktop, come utente). Uso: volume <0-100> [muto]
+c=$(sed -n 's/^defaults.ctl.card //p' /etc/asound.conf 2>/dev/null); e=$(amixer -c ${c:-0} scontrols 2>/dev/null)
+for k in Master Speaker PCM Headphone Digital DAC Front; do case $e in *"'$k'"*) amixer -c ${c:-0} -q -M sset "$k" $1% $([ "$2" = muto ] && echo mute || echo unmute) 2>/dev/null; exit;; esac; done

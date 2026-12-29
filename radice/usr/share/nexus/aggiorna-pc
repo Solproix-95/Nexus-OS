@@ -10,8 +10,9 @@ male() { rm -rf "$Q/nexus.nuovo" "$Q"/avvio/*.nuovo; sync; fine; dici "errore $*
 dici "passo 1"; Q=$(awk -v d=/dev/$p '$1==d{print $2; exit}' /proc/mounts)
 if [ -z "$Q" ]; then mio=si; Q=/run/nexus/disco-nuovo; mkdir -p $Q; fsck.ext4 -p /dev/$p >/dev/null 2>&1; mount -t ext4 -o noatime /dev/$p $Q || { mio=; Q=/nessuna; male "Il disco non si apre."; }; fi
 [ -f $Q/nexus/sistema.sfs ] && [ -d $Q/avvio ] || male "Su questo disco non c'e' Nexus OS."
+[ ! -f $Q/avvio/grub.cfg ] || [ -f /usr/share/nexus/BOOTX64.EFI ] || male "Questo PC ha la versione a 64 bit: usa quella ISO."
 rm -rf $Q/nexus.nuovo $Q/nexus.prima; [ "$(df -m $Q | awk 'END{print $4}')" -gt 500 ] || male "Lo spazio e' quasi finito: libera almeno 500 MB."
-dici "passo 3"; mkdir $Q/nexus.nuovo && cp $M/nexus/sistema.sfs $M/nexus/versione $Q/nexus.nuovo/ && cp $M/avvio/vmlinuz $Q/avvio/vmlinuz.nuovo && cp $M/avvio/initramfs $Q/avvio/initramfs.nuovo && cp /usr/share/nexus/extlinux.conf $Q/avvio/extlinux.conf.nuovo || male "Copia non riuscita."
+dici "passo 3"; mkdir $Q/nexus.nuovo && cp $M/nexus/sistema.sfs $M/nexus/versione $Q/nexus.nuovo/ && cp $M/avvio/vmlinuz $Q/avvio/vmlinuz.nuovo && cp $M/avvio/initramfs $Q/avvio/initramfs.nuovo && cp /usr/share/nexus/extlinux.conf $Q/avvio/extlinux.conf.nuovo && { [ ! -f $Q/avvio/grub.cfg ] || cp /usr/share/nexus/grub.cfg $Q/avvio/grub.cfg; } || male "Copia non riuscita."
 sync; echo 1 >/proc/sys/vm/drop_caches   # si rilegge dal disco, non dalla memoria
 cmp -s $M/nexus/sistema.sfs $Q/nexus.nuovo/sistema.sfs && cmp -s $M/avvio/vmlinuz $Q/avvio/vmlinuz.nuovo && cmp -s $M/avvio/initramfs $Q/avvio/initramfs.nuovo || male "La copia non e' uguale all'originale."
 dici "passo 4"; mv $Q/nexus $Q/nexus.prima && mv $Q/nexus.nuovo $Q/nexus && mv $Q/avvio/vmlinuz.nuovo $Q/avvio/vmlinuz && mv $Q/avvio/initramfs.nuovo $Q/avvio/initramfs && mv $Q/avvio/extlinux.conf.nuovo $Q/avvio/extlinux.conf || male "Non sono riuscito a finire: riprova prima di spegnere."

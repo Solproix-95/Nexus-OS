@@ -24,12 +24,13 @@
 #endif
 #define APPUNTI "/tmp/.nexus-appunti"
 
-Display *dpy; int schermo; Window radice; Tema T; bool nx_fine;
+double nx_scala = 0.85; Display *dpy; int schermo; Window radice; Tema T; bool nx_fine;
 bool (*nx_evento)(XEvent *); void (*nx_dopo)(void); void (*nx_tema_cambiato)(void);
 static Atom A_CHIUDI, A_PROTOCOLLI, A_NOME, A_UTF8, A_ASPETTO;
 static XIM im; static Fin *finestre[128]; static int n_fin;
 static XIC ic[128];
 
+int px(double v) { return (int)round(v * nx_scala); }
 double nx_ora(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000.0 + t.tv_nsec / 1e6; }
 
 // ---------------------------------------------------------------- utf-8
@@ -91,6 +92,10 @@ void tema_carica(void) {
   char p[600], a[32] = "scuro", b[32] = "nexus", v[32] = "vetro"; FILE *f = fopen(nx_config("aspetto", p, sizeof p), "r");
   if (f) { if (fscanf(f, "%31s %31s %31s", a, b, v) < 1) snprintf(a, sizeof a, "scuro"); fclose(f); }
   tema_colori(&T, !strcmp(a, "chiaro"), b); T.vetro = strcmp(v, "pieno") != 0;
+  // la grandezza: scelta dall'utente, o automatica secondo lo schermo (sui monitor molto fitti tutto sarebbe minuscolo)
+  int g = 0; if ((f = fopen(nx_config("grandezza", p, sizeof p), "r"))) { if (fscanf(f, "%d", &g) != 1) g = 0; fclose(f); }
+  if (g < 60 || g > 250) { Window r; int x, y; unsigned l = 0, h = 0, k, d; XGetGeometry(dpy, radice, &r, &x, &y, &l, &h, &k, &d); g = h > 2000 ? 170 : h > 1500 ? 125 : h > 1250 ? 105 : 85; }
+  nx_scala = g / 100.0;
 }
 void tema_vetro(bool si) { T.vetro = si; tema_salva(T.chiaro, T.tonalita); }
 // Salva l'aspetto e avvisa tutti i programmi aperti (una proprieta' della finestra radice: chi la guarda ricarica i colori).
@@ -143,7 +148,7 @@ double scrivi_cairo(cairo_t *cr, int c, double mis, double x, double y, Colore c
   if (k) cairo_show_glyphs(cr, g, k);
   return x;
 }
-double scrivi(Fin *f, int c, double mis, double x, double y, Colore col, const char *t, int n) { return f->prova ? x : scrivi_cairo(f->c, c, mis, x, y, col, t, n); }
+double scrivi(Fin *f, int c, double mis, double x, double y, Colore col, const char *t, int n) { return f->prova ? x : scrivi_cairo(f->c, c, mis, x, round(y * nx_scala) / nx_scala, col, t, n); }
 void scrivi_in(Fin *f, int c, double mis, Rett r, int dove, Colore col, const char *t) {
   if (f->prova || r.l <= 0) return;
   int n = strlen(t); double w = largo(c, mis, t, n) + stretta(c) * mis * n; char b[1100];
@@ -175,16 +180,15 @@ void percorso_tondo(cairo_t *c, Rett r, double k) {
 }
 // Quanto e' tondo un angolo: lo stile e' squadrato (0.2.0), quindi dei raggi scritti nel codice si tiene un terzo. Restano tondi solo pallini e barrette.
 static double angolo(Rett r, double k) { return fmin(r.l, r.a) <= 10 ? k : fmin(6, round(k * 0.36)); }
+// Le misure cadono sempre su pixel interi, anche con la scala: cosi' bordi e righe restano nitidi.
+static Rett netto(Rett r) { double x = round(r.x * nx_scala), y = round(r.y * nx_scala), l = round((r.x + r.l) * nx_scala) - x, a = round((r.y + r.a) * nx_scala) - y; return (Rett){x, y, r.l > 0 ? fmax(1, l) : 0, r.a > 0 ? fmax(1, a) : 0}; }
 void riemp(Fin *f, Rett r, double k, Colore c) {
   if (f->prova) return;
-  k = angolo(r, k);
-  cairo_set_source_rgba(f->c, c.r, c.g, c.b, c.a); percorso_tondo(f->c, r, k); cairo_fill(f->c);
+  k = angolo(r, k) * nx_scala; r = netto(r); cairo_save(f->c); cairo_identity_matrix(f->c); cairo_set_source_rgba(f->c, c.r, c.g, c.b, c.a); percorso_tondo(f->c, r, k); cairo_fill(f->c); cairo_restore(f->c);
 }
 void contorno(Fin *f, Rett r, double k, Colore c, double s) {
   if (f->prova) return;
-  k = angolo(r, k);
-  cairo_set_source_rgba(f->c, c.r, c.g, c.b, c.a); cairo_set_line_width(f->c, s);
-  percorso_tondo(f->c, (Rett){r.x + s / 2, r.y + s / 2, r.l - s, r.a - s}, k - s / 2); cairo_stroke(f->c);
+  k = angolo(r, k) * nx_scala; r = netto(r); s = fmax(1, round(s * nx_scala)); cairo_save(f->c); cairo_identity_matrix(f->c); cairo_set_source_rgba(f->c, c.r, c.g, c.b, c.a); cairo_set_line_width(f->c, s); percorso_tondo(f->c, (Rett){r.x + s / 2, r.y + s / 2, r.l - s, r.a - s}, fmax(0, k - s / 2)); cairo_stroke(f->c); cairo_restore(f->c);
 }
 static cairo_pattern_t *arcobaleno(double x0, double y0, double x1, double y1, const Tema *t) {
   cairo_pattern_t *p = cairo_pattern_create_linear(x0, y0, x1, y1);
@@ -196,9 +200,9 @@ void evidenzia(Fin *f, Rett r, double k) { contorno(f, r, k, T.testo, 2); }
 // Il colore del vetro (come --vetro del sito: scuro al 72%): si mette al posto di quello che c'e', non sopra, cosi' due strati non si sommano.
 void fondo(Fin *f, Rett r, int q) {
   if (f->prova) return;
-  static const double alfa[] = {0.60, 0.76, 0.60}; Colore c = q == FONDO ? T.sfondo : T.laterale; double a = f->argb && T.vetro ? alfa[q] + (T.chiaro ? 0.06 : 0) : 1; cairo_save(f->c); cairo_set_operator(f->c, CAIRO_OPERATOR_SOURCE); cairo_set_source_rgba(f->c, c.r, c.g, c.b, a); cairo_rectangle(f->c, r.x, r.y, r.l, r.a); cairo_fill(f->c); cairo_restore(f->c);
+  static const double alfa[] = {0.60, 0.76, 0.60}; Colore c = q == FONDO ? T.sfondo : T.laterale; double a = f->argb && T.vetro ? alfa[q] + (T.chiaro ? 0.06 : 0) : 1; cairo_save(f->c); cairo_set_operator(f->c, CAIRO_OPERATOR_SOURCE); cairo_identity_matrix(f->c); r = netto(r); cairo_set_source_rgba(f->c, c.r, c.g, c.b, a); cairo_rectangle(f->c, r.x, r.y, r.l, r.a); cairo_fill(f->c); cairo_restore(f->c);
 }
-void taglia(Fin *f, Rett r) { if (f->prova) return; cairo_save(f->c); cairo_rectangle(f->c, r.x, r.y, r.l, r.a); cairo_clip(f->c); }
+void taglia(Fin *f, Rett r) { if (f->prova) return; cairo_save(f->c); r = netto(r); cairo_matrix_t m; cairo_get_matrix(f->c, &m); cairo_identity_matrix(f->c); cairo_rectangle(f->c, r.x, r.y, r.l, r.a); cairo_clip(f->c); cairo_set_matrix(f->c, &m); }
 void ritaglio_fine(Fin *f) { if (!f->prova) cairo_restore(f->c); }
 
 // Il segno di Nexus: un cerchio nero con l'anello arcobaleno.
@@ -266,7 +270,7 @@ void icona_cairo(cairo_t *c, const char *nome, double x, double y, double lato, 
   }
   cairo_stroke(c); cairo_restore(c);
 }
-void icona(Fin *f, const char *nome, double x, double y, double lato, Colore c) { if (!f->prova) icona_cairo(f->c, nome, x, y, lato, c, 1.9); }
+void icona(Fin *f, const char *nome, double x, double y, double lato, Colore c) { if (!f->prova) icona_cairo(f->c, nome, round(x * nx_scala) / nx_scala, round(y * nx_scala) / nx_scala, lato, c, 1.9); }
 
 // ---------------------------------------------------------------- interazione
 bool dentro(Rett r, double x, double y) { return x >= r.x && y >= r.y && x < r.x + r.l && y < r.y + r.a; }
@@ -443,18 +447,18 @@ void avvisa(Fin *f, const char *fmt, ...) { va_list a; va_start(a, fmt); vsnprin
 // Prepara la memoria dove si disegna e quella condivisa con lo schermo (XShm: niente copie sul filo).
 static void fin_memoria(Fin *f) {
   if (f->c) { cairo_destroy(f->c); cairo_surface_destroy(f->sup); XShmDetach(dpy, &f->shm); XSync(dpy, False); XDestroyImage(f->img); shmdt(f->shm.shmaddr); }
-  f->sup = cairo_image_surface_create(f->argb ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24, f->l, f->a); f->c = cairo_create(f->sup);
+  f->sup = cairo_image_surface_create(f->argb ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24, f->pl, f->pa); f->c = cairo_create(f->sup); cairo_scale(f->c, nx_scala, nx_scala); f->l = ceil(f->pl / nx_scala - 0.01); f->a = ceil(f->pa / nx_scala - 0.01);
   cairo_font_options_t *o = cairo_font_options_create(); cairo_font_options_set_antialias(o, CAIRO_ANTIALIAS_GRAY);
   cairo_font_options_set_hint_style(o, CAIRO_HINT_STYLE_NONE); cairo_font_options_set_hint_metrics(o, CAIRO_HINT_METRICS_OFF); cairo_set_font_options(f->c, o); cairo_font_options_destroy(o);
   XVisualInfo vi; Visual *v = DefaultVisual(dpy, schermo); int prof = DefaultDepth(dpy, schermo);
   if (f->argb && XMatchVisualInfo(dpy, schermo, 32, TrueColor, &vi)) { v = vi.visual; prof = 32; }
-  f->img = XShmCreateImage(dpy, v, prof, ZPixmap, NULL, &f->shm, f->l, f->a);
-  f->shm.shmid = shmget(IPC_PRIVATE, f->img->bytes_per_line * f->a, IPC_CREAT | 0600); f->shm.shmaddr = f->img->data = shmat(f->shm.shmid, NULL, 0);
+  f->img = XShmCreateImage(dpy, v, prof, ZPixmap, NULL, &f->shm, f->pl, f->pa);
+  f->shm.shmid = shmget(IPC_PRIVATE, f->img->bytes_per_line * f->pa, IPC_CREAT | 0600); f->shm.shmaddr = f->img->data = shmat(f->shm.shmid, NULL, 0);
   f->shm.readOnly = False; XShmAttach(dpy, &f->shm); XSync(dpy, False); shmctl(f->shm.shmid, IPC_RMID, NULL);   // sparisce da sola quando il programma finisce
-  memset(f->img->data, 0, f->img->bytes_per_line * f->a); f->intera = f->sporca = true;
+  memset(f->img->data, 0, f->img->bytes_per_line * f->pa); f->intera = f->sporca = true;
 }
 Fin *fin_nuova(const char *titolo, const char *classe, int l, int a, int tipo, void (*disegna)(Fin *), void *dati) {
-  Fin *f = calloc(1, sizeof *f); f->l = l; f->a = a; f->tipo = tipo; f->disegna = disegna; f->dati = dati; f->cursore_prima = -1;
+  Fin *f = calloc(1, sizeof *f); f->l = l; f->a = a; f->pl = l = px(l); f->pa = a = px(a); f->tipo = tipo; f->disegna = disegna; f->dati = dati; f->cursore_prima = -1;
   XSetWindowAttributes w = {0}; XVisualInfo vi; Visual *v = DefaultVisual(dpy, schermo); int prof = DefaultDepth(dpy, schermo);
   unsigned long m = CWBackPixmap | CWBorderPixel | CWColormap | CWBitGravity | CWEventMask; w.background_pixmap = None; w.border_pixel = 0; w.colormap = DefaultColormap(dpy, schermo); w.bit_gravity = NorthWestGravity;
   w.event_mask = ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask | LeaveWindowMask | EnterWindowMask | FocusChangeMask;
@@ -463,14 +467,14 @@ Fin *fin_nuova(const char *titolo, const char *classe, int l, int a, int tipo, v
   if (f->argb) { v = vi.visual; prof = 32; w.colormap = XCreateColormap(dpy, radice, v, AllocNone); }
   f->x = XCreateWindow(dpy, radice, 0, 0, l, a, 0, prof, InputOutput, v, m, &w); f->gc = XCreateGC(dpy, f->x, 0, NULL);
   XClassHint ch = {(char *)classe, (char *)"Nexus"}; XSetClassHint(dpy, f->x, &ch); XSetWMProtocols(dpy, f->x, &A_CHIUDI, 1);
-  XSizeHints sh = {.flags = PMinSize, .min_width = 360 < l ? 360 : l, .min_height = 240 < a ? 240 : a}; XSetWMNormalHints(dpy, f->x, &sh);
+  XSizeHints sh = {.flags = PMinSize, .min_width = px(360) < l ? px(360) : l, .min_height = px(240) < a ? px(240) : a}; XSetWMNormalHints(dpy, f->x, &sh);
   fin_titolo(f, titolo); fin_memoria(f);
   for (int i = 0; i < 128; i++) if (i == n_fin) { finestre[n_fin] = f; ic[n_fin] = im ? XCreateIC(im, XNInputStyle, XIMPreeditNothing | XIMStatusNothing, XNClientWindow, f->x, XNFocusWindow, f->x, NULL) : NULL; n_fin++; break; }
   return f;
 }
 void fin_titolo(Fin *f, const char *t) { if (!strcmp(f->titolo, t)) return; snprintf(f->titolo, sizeof f->titolo, "%s", t); XChangeProperty(dpy, f->x, A_NOME, A_UTF8, 8, PropModeReplace, (unsigned char *)f->titolo, strlen(f->titolo)); }
 void fin_mostra(Fin *f, bool si) { if (f->visibile == si) { if (si) XRaiseWindow(dpy, f->x); return; } f->visibile = si; if (si) { f->intera = true; fin_disegna_ora(f); XMapRaised(dpy, f->x); } else { XUnmapWindow(dpy, f->x); f->dentro = f->premuto = false; f->menu.aperto = f->dialogo.aperto = false; } }
-void fin_sposta(Fin *f, int x, int y, int l, int a) { XMoveResizeWindow(dpy, f->x, x, y, l, a); if (l != f->l || a != f->a) { f->l = l; f->a = a; fin_memoria(f); } }
+void fin_sposta(Fin *f, int x, int y, int l, int a) { XMoveResizeWindow(dpy, f->x, x, y, l, a); if (l != f->pl || a != f->pa) { f->pl = l; f->pa = a; fin_memoria(f); } }
 void fin_elimina(Fin *f) { f->morta = true; }
 static void fin_libera(int i) {
   Fin *f = finestre[i]; if (ic[i]) XDestroyIC(ic[i]);
@@ -488,14 +492,14 @@ static void giro(Fin *f) {
 }
 // Mostra solo il pezzo che e' cambiato davvero: si confronta con quello gia' sullo schermo. E' il risparmio piu' grande su un PC lento.
 static void fin_presenta(Fin *f) {
-  cairo_surface_flush(f->sup); int st = cairo_image_surface_get_stride(f->sup), st2 = f->img->bytes_per_line, y0 = 0, y1 = f->a - 1, x0 = f->l, x1 = -1;
-  unsigned char *n = cairo_image_surface_get_data(f->sup), *v = (unsigned char *)f->img->data; size_t riga = f->l * 4;
-  if (f->intera) { x0 = 0; x1 = f->l - 1; }
+  cairo_surface_flush(f->sup); int st = cairo_image_surface_get_stride(f->sup), st2 = f->img->bytes_per_line, y0 = 0, y1 = f->pa - 1, x0 = f->pl, x1 = -1;
+  unsigned char *n = cairo_image_surface_get_data(f->sup), *v = (unsigned char *)f->img->data; size_t riga = f->pl * 4;
+  if (f->intera) { x0 = 0; x1 = f->pl - 1; }
   else {
-    while (y0 < f->a && !memcmp(n + (size_t)y0 * st, v + (size_t)y0 * st2, riga)) y0++;
-    if (y0 == f->a) return;
+    while (y0 < f->pa && !memcmp(n + (size_t)y0 * st, v + (size_t)y0 * st2, riga)) y0++;
+    if (y0 == f->pa) return;
     while (y1 > y0 && !memcmp(n + (size_t)y1 * st, v + (size_t)y1 * st2, riga)) y1--;
-    for (int y = y0; y <= y1; y++) { uint32_t *a = (uint32_t *)(n + (size_t)y * st), *b = (uint32_t *)(v + (size_t)y * st2); int x = 0; while (x < x0 && a[x] == b[x]) x++; if (x < x0) x0 = x; x = f->l - 1; while (x > x1 && a[x] == b[x]) x--; if (x > x1) x1 = x; }
+    for (int y = y0; y <= y1; y++) { uint32_t *a = (uint32_t *)(n + (size_t)y * st), *b = (uint32_t *)(v + (size_t)y * st2); int x = 0; while (x < x0 && a[x] == b[x]) x++; if (x < x0) x0 = x; x = f->pl - 1; while (x > x1 && a[x] == b[x]) x--; if (x > x1) x1 = x; }
   }
   if (x1 < x0) return;
   for (int y = y0; y <= y1; y++) memcpy(v + (size_t)y * st2 + x0 * 4, n + (size_t)y * st + x0 * 4, (x1 - x0 + 1) * 4);
@@ -509,17 +513,23 @@ void fin_disegna_ora(Fin *f) {
 
 // ---------------------------------------------------------------- cursori disegnati da noi (freccia crema con il bordo scuro)
 #include <X11/Xcursor/Xcursor.h>
-Cursor nx_cursore(int tipo) {
-  static Cursor fatti[N_CURSORI]; if (fatti[tipo]) return fatti[tipo];
+static XcursorImage *cursore_figura(int tipo) {
   XcursorImage *im2 = XcursorImageCreate(32, 32); cairo_surface_t *s = cairo_image_surface_create_for_data((unsigned char *)im2->pixels, CAIRO_FORMAT_ARGB32, 32, 32, 128); cairo_t *c = cairo_create(s);
   cairo_set_operator(c, CAIRO_OPERATOR_CLEAR); cairo_paint(c); cairo_set_operator(c, CAIRO_OPERATOR_OVER); cairo_set_line_join(c, CAIRO_LINE_JOIN_ROUND); cairo_set_line_cap(c, CAIRO_LINE_CAP_ROUND);
   im2->xhot = im2->yhot = 16;
   if (tipo == CUR_FRECCIA) { im2->xhot = im2->yhot = 3; static const double p[][2] = {{3, 3}, {3, 20.5}, {7.6, 16.4}, {10.6, 23}, {13.6, 21.7}, {10.7, 15.2}, {16.6, 14.8}}; for (int i = 0; i < 7; i++) cairo_line_to(c, p[i][0], p[i][1]); cairo_close_path(c); }
   else if (tipo == CUR_MANO) { im2->xhot = 11; im2->yhot = 4; cairo_translate(c, 4, 3); cairo_scale(c, 1, 1); svg_path(c, "M7 12V2.5a2 2 0 0 1 4 0V9h.5a1.8 1.8 0 0 1 3.4.6 1.8 1.8 0 0 1 3.1 1.2 1.6 1.6 0 0 1 2.6 1.4V16a7 7 0 0 1-7 7h-1.5a7 7 0 0 1-5.4-2.6L2.6 15.7a1.9 1.9 0 0 1 2.8-2.5z\""); }
-  else if (tipo == CUR_TESTO) { cairo_move_to(c, 13, 7); cairo_line_to(c, 19, 7); cairo_move_to(c, 16, 7); cairo_line_to(c, 16, 25); cairo_move_to(c, 13, 25); cairo_line_to(c, 19, 25); cairo_set_source_rgb(c, 0.05, 0.05, 0.06); cairo_set_line_width(c, 4); cairo_stroke_preserve(c); cairo_set_source_rgb(c, 0.95, 0.93, 0.9); cairo_set_line_width(c, 1.6); cairo_stroke(c); }
+  else if (tipo == CUR_TESTO) { cairo_move_to(c, 13, 7); cairo_line_to(c, 19, 7); cairo_move_to(c, 16, 7); cairo_line_to(c, 16, 25); cairo_move_to(c, 13, 25); cairo_line_to(c, 19, 25); cairo_set_source_rgb(c, 0.05, 0.05, 0.06); cairo_set_line_width(c, 4); cairo_stroke_preserve(c); cairo_set_source_rgb(c, 1, 1, 1); cairo_set_line_width(c, 1.6); cairo_stroke(c); }
   else { static const double ang[] = {0, 0, 0, 0, 90, 45, -45}; cairo_translate(c, 16, 16); cairo_rotate(c, ang[tipo] * M_PI / 180); static const double p[][2] = {{-11, 0}, {-6, -5}, {-6, -1.6}, {6, -1.6}, {6, -5}, {11, 0}, {6, 5}, {6, 1.6}, {-6, 1.6}, {-6, 5}}; for (int i = 0; i < 10; i++) cairo_line_to(c, p[i][0], p[i][1]); cairo_close_path(c); }
-  if (tipo != CUR_TESTO) { cairo_set_source_rgb(c, 0.05, 0.05, 0.06); cairo_set_line_width(c, 2.6); cairo_stroke_preserve(c); cairo_set_source_rgb(c, 0.95, 0.93, 0.9); cairo_fill(c); }
-  cairo_destroy(c); cairo_surface_flush(s); fatti[tipo] = XcursorImageLoadCursor(dpy, im2); cairo_surface_destroy(s); XcursorImageDestroy(im2); return fatti[tipo];
+  if (tipo != CUR_TESTO) { cairo_set_source_rgb(c, 0.05, 0.05, 0.06); cairo_set_line_width(c, 1.7); cairo_stroke_preserve(c); cairo_set_source_rgb(c, 1, 1, 1); cairo_fill(c); }
+  cairo_destroy(c); cairo_surface_flush(s); cairo_surface_destroy(s); return im2;
+}
+Cursor nx_cursore(int tipo) { static Cursor fatti[N_CURSORI]; if (!fatti[tipo]) { XcursorImage *i = cursore_figura(tipo); fatti[tipo] = XcursorImageLoadCursor(dpy, i); XcursorImageDestroy(i); } return fatti[tipo]; }
+// Scrive i nostri cursori come tema, cosi' li usa anche Firefox: `nexus cursori <cartella>` (lo lancia strumenti/3-sistema.sh).
+int cursori(const char *dir) {
+  static const struct { int t; const char *nomi; } N[] = {{CUR_FRECCIA, "default left_ptr arrow top_left_arrow progress wait watch left_ptr_watch help context-menu not-allowed no-drop copy alias dnd-none dnd-copy dnd-move move all-scroll fleur crosshair cross cell"}, {CUR_MANO, "pointer hand1 hand2 hand grab grabbing openhand closedhand"}, {CUR_TESTO, "text xterm ibeam vertical-text"}, {CUR_ORIZZ, "ew-resize e-resize w-resize col-resize sb_h_double_arrow left_side right_side split_h h_double_arrow"}, {CUR_VERT, "ns-resize n-resize s-resize row-resize sb_v_double_arrow top_side bottom_side split_v v_double_arrow"}, {CUR_DIAG1, "nwse-resize nw-resize se-resize top_left_corner bottom_right_corner size_fdiag"}, {CUR_DIAG2, "nesw-resize ne-resize sw-resize top_right_corner bottom_left_corner size_bdiag"}};
+  for (size_t i = 0; i < sizeof N / sizeof *N; i++) { XcursorImage *im2 = cursore_figura(N[i].t); XcursorImages *v = XcursorImagesCreate(1); v->nimage = 1; v->images[0] = im2; im2->size = 24; char b[600], p[900], *sv = NULL; snprintf(b, sizeof b, "%s", N[i].nomi); for (char *n = strtok_r(b, " ", &sv); n; n = strtok_r(NULL, " ", &sv)) { snprintf(p, sizeof p, "%s/%s", dir, n); if (!XcursorFilenameSaveImages(p, v)) return 1; } XcursorImagesDestroy(v); }
+  return 0;
 }
 
 // ---------------------------------------------------------------- programmi e appunti
@@ -564,22 +574,22 @@ static void prova(Fin *f) {
 }
 static void evento(XEvent *e) {
   if (e->type == MappingNotify) { XRefreshKeyboardMapping(&e->xmapping); return; }
-  if (e->type == PropertyNotify && e->xproperty.window == radice && e->xproperty.atom == A_ASPETTO) { tema_carica(); for (int i = 0; i < n_fin; i++) finestre[i]->sporca = true; if (nx_tema_cambiato) nx_tema_cambiato(); }
+  if (e->type == PropertyNotify && e->xproperty.window == radice && e->xproperty.atom == A_ASPETTO) { double prima_ = nx_scala; tema_carica(); for (int i = 0; i < n_fin; i++) { if (nx_scala != prima_) fin_memoria(finestre[i]); finestre[i]->sporca = true; } if (nx_tema_cambiato) nx_tema_cambiato(); }
   int k = -1; for (int i = 0; i < n_fin; i++) if (finestre[i]->x == e->xany.window) k = i;
   if (k < 0) return;
   Fin *f = finestre[k]; if (f->morta) return;
   f->giu = f->su = f->giu_destro = f->doppio = false; f->tasto = 0; f->testo[0] = 0; f->rotella = 0;
   switch (e->type) {
     case Expose: f->intera = f->sporca = true; return;
-    case ConfigureNotify: if (e->xconfigure.width != f->l || e->xconfigure.height != f->a) { f->l = e->xconfigure.width; f->a = e->xconfigure.height; fin_memoria(f); } return;
-    case MotionNotify: while (XCheckTypedWindowEvent(dpy, f->x, MotionNotify, e)) {} f->mx = e->xmotion.x; f->my = e->xmotion.y; f->mod = e->xmotion.state; f->dentro = true; break;
-    case EnterNotify: f->mx = e->xcrossing.x; f->my = e->xcrossing.y; f->dentro = true; break;
+    case ConfigureNotify: if (e->xconfigure.width != f->pl || e->xconfigure.height != f->pa) { f->pl = e->xconfigure.width; f->pa = e->xconfigure.height; fin_memoria(f); } return;
+    case MotionNotify: while (XCheckTypedWindowEvent(dpy, f->x, MotionNotify, e)) {} f->mx = e->xmotion.x / nx_scala; f->my = e->xmotion.y / nx_scala; f->mod = e->xmotion.state; f->dentro = true; break;
+    case EnterNotify: f->mx = e->xcrossing.x / nx_scala; f->my = e->xcrossing.y / nx_scala; f->dentro = true; break;
     case LeaveNotify: if (e->xcrossing.mode != NotifyNormal || f->premuto) return; f->dentro = false; break;
-    case ButtonPress: f->mx = e->xbutton.x; f->my = e->xbutton.y; f->mod = e->xbutton.state; f->dentro = true; f->sporca = true;
+    case ButtonPress: f->mx = e->xbutton.x / nx_scala; f->my = e->xbutton.y / nx_scala; f->mod = e->xbutton.state; f->dentro = true; f->sporca = true;
       if (e->xbutton.button == 1) { f->giu = f->premuto = true; f->px = f->mx; f->py = f->my; double o = e->xbutton.time; f->doppio = o - f->ultimo_clic < 420 && hypot(f->mx - f->ucx, f->my - f->ucy) < 6; f->ultimo_clic = f->doppio ? 0 : o; f->ucx = f->mx; f->ucy = f->my; }
       else if (e->xbutton.button == 3) f->giu_destro = true; else if (e->xbutton.button == 4) f->rotella = -1; else if (e->xbutton.button == 5) f->rotella = 1;
       break;
-    case ButtonRelease: if (e->xbutton.button != 1) return; f->mx = e->xbutton.x; f->my = e->xbutton.y; f->mod = e->xbutton.state; f->su = true; f->sporca = true; prova(f); if (f->morta) return; f->su = false; f->premuto = false; break;
+    case ButtonRelease: if (e->xbutton.button != 1) return; f->mx = e->xbutton.x / nx_scala; f->my = e->xbutton.y / nx_scala; f->mod = e->xbutton.state; f->su = true; f->sporca = true; prova(f); if (f->morta) return; f->su = false; f->premuto = false; break;
     case KeyPress: { Status s; KeySym q = 0; int n; if (ic[k]) n = Xutf8LookupString(ic[k], &e->xkey, f->testo, sizeof f->testo - 1, &q, &s); else n = XLookupString(&e->xkey, f->testo, sizeof f->testo - 1, &q, NULL); f->testo[n > 0 ? n : 0] = 0; f->tasto = q ? q : (n > 0 ? XK_VoidSymbol : 0); f->mod = e->xkey.state; if (!f->tasto) return; f->sporca = true; break; }
     case FocusIn: if (ic[k]) XSetICFocus(ic[k]); return;
     case ClientMessage: if (e->xclient.message_type == A_PROTOCOLLI && (Atom)e->xclient.data.l[0] == A_CHIUDI && (!f->chiudi || f->chiudi(f))) f->morta = true; return;

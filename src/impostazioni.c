@@ -10,8 +10,8 @@
 #include <time.h>
 #include <unistd.h>
 static Fin *f; static int pagina; static Scorri s; static cairo_surface_t *mini[N_TINTE]; static char scelta[PATH_MAX + 8]; static Elem *foto; static int n_foto; static cairo_surface_t *mini_foto[24];
-static const struct { const char *nome, *ico; } PAG[] = {{"Rete", "wifi"}, {"Aspetto", "sole"}, {"Sfondo", "immagine"}, {"Schermo", "pc"}, {"Tastiera", "tastiera"}, {"Data e ora", "orologio"}, {"Installa e aggiorna", "disco"}, {"Informazioni", "info"}};
-#define N_PAG 8
+static const struct { const char *nome, *ico; } PAG[] = {{"Rete", "wifi"}, {"Suono", "volume"}, {"Aspetto", "sole"}, {"Sfondo", "immagine"}, {"Schermo", "pc"}, {"Tastiera", "tastiera"}, {"Data e ora", "orologio"}, {"Installa e aggiorna", "disco"}, {"Informazioni", "info"}};
+#define N_PAG 9
 
 // ---------------------------------------------------------------- schermo: le misure che lo schermo sa fare
 static XRRScreenConfiguration *conf; static XRRScreenSize *mis; static int n_mis; static Rotation giro_; static SizeID ora_, prima_; static double torna_a;
@@ -44,7 +44,10 @@ static double schermo_(double x, double y, double l) {
   double y0 = y; titolo("Schermo", "Quanto è grande quello che vedi. Se dopo il cambio lo schermo resta nero, aspetta: torna com'era da solo.", &y, x, l);
   char p_[600], b_[40] = ""; FILE *g_ = fopen(nx_config("schermo", p_, sizeof p_), "r"); if (g_) { if (fscanf(g_, "%39s", b_) < 1) b_[0] = 0; fclose(g_); } bool adatta = !strchr(b_, 'x');
   Rett q_ = {x, y, l, 58}; riemp(f, q_, 12, velo(T.testo, adatta ? 0.13 : sopra(f, q_) ? 0.08 : 0.045)); contorno(f, q_, 12, velo(T.testo, 0.13), 1); icona(f, "adatta", x + 16, y + 19, 20, T.testo); scrivi_in(f, MEDIO, 14, (Rett){x + 50, y + 9, l - 100, 22}, SINISTRA, T.testo, "Adatta allo schermo"); scrivi_in(f, SANS, 12.5, (Rett){x + 50, y + 29, l - 100, 20}, SINISTRA, T.tenue, "Sceglie da solo la misura giusta. In VirtualBox segue la finestra."); if (adatta) icona(f, "spunta", x + l - 32, y + 20, 18, T.testo);
-  if (cliccato(f, q_)) { scrivi_sicuro(nx_config("schermo", p_, sizeof p_), "adatta", 6); tema_salva(T.chiaro, T.tonalita); } y += 76; scrivi_in(f, FORTE, 14, (Rett){x, y, l, 22}, SINISTRA, T.testo, "Oppure scegli tu"); y += 30;
+  if (cliccato(f, q_)) { scrivi_sicuro(nx_config("schermo", p_, sizeof p_), "adatta", 6); tema_salva(T.chiaro, T.tonalita); } y += 76; y -= 4; { // la grandezza di testi, icone e finestre (nx_scala)
+    int g = 0; FILE *h = fopen(nx_config("grandezza", p_, sizeof p_), "r"); if (h) { if (fscanf(h, "%d", &g) != 1) g = 0; fclose(h); } static const int G[] = {0, 70, 85, 100, 125, 150}; scrivi_in(f, FORTE, 14, (Rett){x, y, l, 22}, SINISTRA, T.testo, "Grandezza di testi e icone"); y += 28; double w = (l - 30) / 6;
+    for (int i = 0; i < 6; i++) { char t[20]; if (G[i]) snprintf(t, sizeof t, "%d%%", G[i]); else strcpy(t, "Auto"); if (tasto(f, (Rett){x + i * (w + 6), y, w, 32}, NULL, t, g == G[i] ? ACCESO : CONTORNO)) { snprintf(t, sizeof t, "%d", G[i]); scrivi_sicuro(nx_config("grandezza", p_, sizeof p_), t, strlen(t)); tema_salva(T.chiaro, T.tonalita); return 0; } } y += 50; }
+  scrivi_in(f, FORTE, 14, (Rett){x, y, l, 22}, SINISTRA, T.testo, "Misura dello schermo"); y += 30;
   int ord[64], n = 0; for (int i = 0; i < n_mis && n < 64; i++) { int k = n++; for (; k > 0 && (mis[ord[k - 1]].width < mis[i].width || (mis[ord[k - 1]].width == mis[i].width && mis[ord[k - 1]].height < mis[i].height)); k--) ord[k] = ord[k - 1]; ord[k] = i; }   // dalla piu' grande alla piu' piccola
   for (int j = 0; j < n; j++) { int i = ord[j]; Rett r = {x, y, l, 42}; char t[60]; snprintf(t, sizeof t, "%d × %d", mis[i].width, mis[i].height); bool sc = i == ora_ && !adatta; if (sc) { prescelto(f, r, 10); icona(f, "spunta", x + l - 32, y + 12, 18, T.testo); } else if (sopra(f, r)) riemp(f, r, 10, velo(T.testo, 0.06)); scrivi_in(f, sc ? MEDIO : SANS, 14, (Rett){x + 14, y, l - 60, 42}, SINISTRA, T.testo, t); if (cliccato(f, r) && !sc) { prima_ = ora_; schermo_metti(i); torna_a = nx_ora() + 15000; dialogo_apri(f, "Si vede bene?", "Se non rispondi entro 15 secondi lo schermo torna com'era.", NULL, "Sì, tieni così", "No, torna com'era", NULL, 0, va_bene); return 0; } y += 44; }
   return y - y0 + 20;
@@ -119,6 +122,15 @@ static void rete_(double x, double y, double l) {
   }
   if (!f->prova) alto_rete = y - y0 + 40;
 }
+// ---------------------------------------------------------------- suono: volume, scheda da usare, prova
+static void suono_(double x, double y, double l) {
+  titolo("Suono", "Il volume si cambia anche dalla barra e con i tasti della tastiera.", &y, x, l); char p[600], r[300]; int vol = 70, mu = 0; FILE *g = fopen(nx_config("volume", p, sizeof p), "r"); if (g) { if (fscanf(g, "%d %d", &vol, &mu) < 1) vol = 70; fclose(g); }
+  static bool preso; static int mio = -1; if (mio >= 0) vol = mio; Rett b = {x + 34, y + 12, l - 90, 6}, z = {x + 26, y, l - 74, 30}; icona(f, mu || !vol ? "muto" : "volume", x, y + 5, 20, T.testo); riemp(f, b, 3, velo(T.testo, 0.16)); riemp(f, (Rett){b.x, b.y, b.l * vol / 100, 6}, 3, T.testo); if (!f->prova) { cairo_set_source_rgb(f->c, T.testo.r, T.testo.g, T.testo.b); cairo_arc(f->c, b.x + b.l * vol / 100, b.y + 3, 8, 0, 2 * M_PI); cairo_fill(f->c); } snprintf(r, sizeof r, "%d%%", vol); scrivi_in(f, MEDIO, 13.5, (Rett){x + l - 50, y, 50, 30}, DESTRA, T.testo, r);
+  if (f->prova) { if (f->giu && sopra(f, z)) preso = true; if (preso) { mio = (int)round(fmax(0, fmin(1, (f->mx - b.x) / b.l)) * 100); f->sporca = true; if (f->su || !f->premuto) { preso = false; snprintf(r, sizeof r, "%d 0", mio); scrivi_sicuro(p, r, strlen(r)); XChangeProperty(dpy, radice, XInternAtom(dpy, "_NEXUS_VOLUME", False), XA_STRING, 8, PropModeReplace, (unsigned char *)r, strlen(r)); XFlush(dpy); mio = -1; } } }
+  y += 46; if (tasto(f, (Rett){x, y, 150, 34}, "musica", "Prova il suono", CONTORNO)) { static const char *const a[] = {"aplay", "-q", "/usr/share/nexus/prova.wav", NULL}; nx_esegui(a); } y += 58; scrivi_in(f, FORTE, 14, (Rett){x, y, l, 22}, SINISTRA, T.testo, "Da dove esce"); y += 30; int n = 0; g = fopen("/run/nexus/suono", "r");
+  while (g && fgets(r, sizeof r, g)) { r[strcspn(r, "\n")] = 0; char *s_ = r, *num = strsep(&s_, "|"), *nome = strsep(&s_, "|"); if (!s_) continue; bool sc = *s_ == '1'; Rett q = {x, y, l, 42}; if (sc) { prescelto(f, q, 10); icona(f, "spunta", x + l - 32, y + 12, 18, T.testo); } else if (sopra(f, q)) riemp(f, q, 10, velo(T.testo, 0.06)); scrivi_in(f, sc ? MEDIO : SANS, 14, (Rett){x + 14, y, l - 60, 42}, SINISTRA, T.testo, nome); if (cliccato(f, q) && !sc) { char t[60]; snprintf(t, sizeof t, "suono %.8s\n", num); comanda(t); avvisa(f, "Fatto. I programmi già aperti vanno riavviati"); } y += 46; n++; }
+  if (g) fclose(g); if (!n) paragrafo(f, SANS, 14, (Rett){x, y, l, 0}, 21, T.tenue, "Non ho trovato nessuna scheda audio. In Gestione attività → Componenti si vede se le manca il driver.");
+}
 // ---------------------------------------------------------------- data e ora: si cambia con i tasti + e -
 static struct tm quando; static bool ora_toccata;
 static void data_ora(double x, double y, double l) {
@@ -132,13 +144,13 @@ static void data_ora(double x, double y, double l) {
 }
 static void disegna(Fin *x) {
   bool st = f->l < 600; double lat = st ? 56 : 200; fondo(f, (Rett){0, 0, f->l, f->a}, FONDO); fondo(f, (Rett){0, 0, lat, f->a}, LATO); riemp(f, (Rett){lat - 1, 0, 1, f->a}, 0, T.bordo);
-  for (int i = 0; i < N_PAG; i++) { Rett r = {8, 14 + i * 40, lat - 16, 36}; bool sc = pagina == i; if (sc) { prescelto(f, r, 9); } else if (sopra(f, r)) riemp(f, r, 9, velo(T.testo, 0.06)); icona(f, PAG[i].ico, r.x + 11, r.y + 9, 18, sc ? T.testo : T.tenue); if (!st) scrivi_in(f, sc ? MEDIO : SANS, 14, (Rett){r.x + 40, r.y, r.l - 46, 36}, SINISTRA, T.testo, PAG[i].nome); if (cliccato(f, r)) { pagina = i; s.y = 0; if (i == 2) foto_leggi(); if (i == 3) schermo_leggi(); f->fuoco = NULL; } }
-  double l = fmin(620, f->l - lat - 56), xx = lat + 28; static double alto[N_PAG] = {400, 540, 600, 400, 1470, 430, 640, 510}; alto[0] = alto_rete; Rett z = {lat, 0, f->l - lat, f->a}; scorrevole(f, z, &s, alto[pagina]); taglia(f, z); double y = 22 - s.y, h;
-  switch (pagina) { case 0: rete_(xx, y, l); break; case 1: aspetto(xx, y, l); break; case 2: h = sfondo(xx, y, l) + 22; if (h != alto[2]) { alto[2] = h; } break; case 3: h = schermo_(xx, y, l); if (h > 0) alto[3] = h + 22; break; case 4: tastiera(xx, y, l); break; case 5: data_ora(xx, y, l); break; case 6: installa(xx, y, l); break; default: info(xx, y, l); } ritaglio_fine(f);
+  for (int i = 0; i < N_PAG; i++) { Rett r = {8, 14 + i * 40, lat - 16, 36}; bool sc = pagina == i; if (sc) { prescelto(f, r, 9); } else if (sopra(f, r)) riemp(f, r, 9, velo(T.testo, 0.06)); icona(f, PAG[i].ico, r.x + 11, r.y + 9, 18, sc ? T.testo : T.tenue); if (!st) scrivi_in(f, sc ? MEDIO : SANS, 14, (Rett){r.x + 40, r.y, r.l - 46, 36}, SINISTRA, T.testo, PAG[i].nome); if (cliccato(f, r)) { pagina = i; s.y = 0; if (i == 3) foto_leggi(); if (i == 4) schermo_leggi(); f->fuoco = NULL; } }
+  double l = fmin(620, f->l - lat - 56), xx = lat + 28; static double alto[N_PAG] = {400, 420, 540, 600, 400, 1470, 430, 640, 510}; alto[0] = alto_rete; Rett z = {lat, 0, f->l - lat, f->a}; scorrevole(f, z, &s, alto[pagina]); taglia(f, z); double y = 22 - s.y, h;
+  switch (pagina) { case 0: rete_(xx, y, l); break; case 1: suono_(xx, y, l); break; case 2: aspetto(xx, y, l); break; case 3: h = sfondo(xx, y, l) + 22; if (h != alto[3]) { alto[3] = h; } break; case 4: h = schermo_(xx, y, l); if (h > 0) alto[4] = h + 22; break; case 5: tastiera(xx, y, l); break; case 6: data_ora(xx, y, l); break; case 7: installa(xx, y, l); break; default: info(xx, y, l); } ritaglio_fine(f);
 }
 static void tema_nuovo(void) { sfondo_leggi(scelta, sizeof scelta); sfondi_rifai(); }
-static void aggiorna(void *d) { if (pagina >= 5 || !pagina) f->sporca = true; }
+static void aggiorna(void *d) { if (pagina >= 6 || pagina < 2) f->sporca = true; }
 int impostazioni(const char *quale) {
-  char p[600]; FILE *g = fopen(nx_config("tastiera", p, sizeof p), "r"); if (g) { if (fscanf(g, "%15s", tast) < 1) strcpy(tast, "it"); fclose(g); } pagina = quale ? atoi(quale) : 1; if (pagina < 0 || pagina >= N_PAG) pagina = 0;
+  char p[600]; FILE *g = fopen(nx_config("tastiera", p, sizeof p), "r"); if (g) { if (fscanf(g, "%15s", tast) < 1) strcpy(tast, "it"); fclose(g); } pagina = 2; static const char *const COD[] = {"rete", "suono", "aspetto", "sfondo", "schermo", "tastiera", "data", "installa", "info"}; for (int i = 0; quale && i < N_PAG; i++) if (!strcmp(quale, COD[i])) pagina = i; if (pagina < 0 || pagina >= N_PAG) pagina = 0;
   f = fin_nuova("Impostazioni", "impostazioni", 780, 560, NORMALE, disegna, NULL); nx_tema_cambiato = tema_nuovo; tema_nuovo(); foto_leggi(); schermo_leggi(); nx_ogni(500, ogni_secondo, NULL); nx_ogni(1500, aggiorna, NULL); fin_mostra(f, true); nx_ciclo(); return 0;
 }

@@ -1,0 +1,21 @@
+// Firefox sui portatili: grafica e video li fa la scheda video, ma i processi restano pochi, per non mangiare la RAM.
+pref("dom.ipc.processCount", 4);
+pref("dom.ipc.processPrelaunch.enabled", false);
+pref("browser.tabs.unloadOnLowMemory", true);
+pref("browser.sessionhistory.max_total_viewers", 4);
+pref("browser.sessionstore.interval", 60000);
+pref("media.ffmpeg.vaapi.enabled", true);
+pref("network.prefetch-next", false);
+pref("network.dns.disablePrefetch", true);
+pref("network.http.speculative-parallel-limit", 0);
+pref("browser.ml.enable", false);
+pref("browser.ml.chat.enabled", false);
+pref("browser.tabs.inTitlebar", 0);
+pref("browser.aboutwelcome.enabled", false);
+pref("browser.shell.checkDefaultBrowser", false);
+pref("browser.download.useDownloadDir", true);
+pref("datareporting.policy.dataSubmissionEnabled", false);
+pref("toolkit.telemetry.unified", false);
+pref("browser.uidensity", 1);
+pref("browser.compactmode.show", true);
+pref("media.cubeb.backend", "alsa");

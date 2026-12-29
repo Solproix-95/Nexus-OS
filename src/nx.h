@@ -40,7 +40,7 @@ typedef struct { const char *nome, *icona, *scorciatoia; int id; bool spento, ro
 
 typedef struct Fin Fin;
 struct Fin {
-  Window x; int l, a, tipo; char titolo[256];
+  Window x; int l, a, pl, pa, tipo; char titolo[256];   // l, a: misure "di disegno"; pl, pa: pixel veri (l * nx_scala)
   cairo_surface_t *sup; cairo_t *c; XImage *img; XShmSegmentInfo shm; GC gc;
   void (*disegna)(Fin *); bool (*chiudi)(Fin *); void *dati;
   bool prova, sporca, intera, visibile, morta, argb; int margine;   // margine: quanto spazio lasciare in basso agli avvisi (sulla scrivania c'e' la barra)
@@ -57,6 +57,7 @@ struct Fin {
   double ultimo_clic; double ucx, ucy;
 };
 
+extern double nx_scala;                                    // quanto e' grande tutto: 0.85 = 85% (Impostazioni → Schermo)
 extern Display *dpy; extern int schermo; extern Window radice; extern Tema T; extern bool nx_fine;
 extern bool (*nx_evento)(XEvent *);       // la usa il guscio: vede ogni evento per primo
 extern void (*nx_dopo)(void);             // la usa il guscio: dopo ogni giro, per comporre lo schermo
@@ -78,7 +79,8 @@ void nx_nexus(const char *programma, const char *file);   // apre un programma d
 
 Fin *fin_nuova(const char *titolo, const char *classe, int l, int a, int tipo, void (*disegna)(Fin *), void *dati);
 void fin_mostra(Fin *f, bool si);
-void fin_sposta(Fin *f, int x, int y, int l, int a);
+void fin_sposta(Fin *f, int x, int y, int l, int a);      // in pixel veri
+int px(double v);                                          // da misura di disegno a pixel veri
 void fin_titolo(Fin *f, const char *t);
 void fin_elimina(Fin *f);
 void fin_disegna_ora(Fin *f);

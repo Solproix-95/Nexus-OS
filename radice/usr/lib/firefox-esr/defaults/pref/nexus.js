@@ -31,3 +31,7 @@ pref("browser.shell.checkDefaultBrowser", false);
 pref("browser.download.useDownloadDir", true);
 pref("datareporting.policy.dataSubmissionEnabled", false);
 pref("toolkit.telemetry.unified", false);
+// piu' compatto, come il resto del sistema
+pref("browser.uidensity", 1);
+pref("browser.compactmode.show", true);
+pref("media.cubeb.backend", "alsa");
