@@ -8,7 +8,7 @@
 static Fin *f; static Vista v; static Campo cerca; static bool questo_pc; static char storia[MAX_STORIA][PATH_MAX]; static int n_storia, qui = -1; static Scorri spc;
 typedef struct { char dev[40], nome[80], tipo[16], dove[200]; long long peso; bool chiavetta; } Disco;
 static Disco dischi[16]; static int n_dischi; static char attesa[40];   // attesa: il disco che si sta aprendo
-static const struct { const char *nome, *dir, *ico; } LUOGHI[] = {{"Scrivania", "Scrivania", "scrivania"}, {"Documenti", "Documenti", "foglio"}, {"Immagini", "Immagini", "immagine"}, {"Musica", "Musica", "musica"}, {"Video", "Video", "video"}, {"Scaricati", "Scaricati", "scarica"}};
+static const struct { const char *nome, *dir, *ico; } LUOGHI[] = {{"Desktop", "Desktop", "scrivania"}, {"Documenti", "Documenti", "foglio"}, {"Immagini", "Immagini", "immagine"}, {"Musica", "Musica", "musica"}, {"Video", "Video", "video"}, {"Scaricati", "Scaricati", "scarica"}};
 
 // I dischi li elenca il servizio di sistema (radice/usr/share/nexus/servizio) in /run/nexus/dischi.
 static void leggi_dischi(void) {
@@ -21,7 +21,7 @@ static void vai(const char *dir, bool ricorda) {
   questo_pc = !strcmp(dir, "pc:"); campo_metti(&cerca, ""); if (f->fuoco == &cerca) f->fuoco = NULL;
   if (!questo_pc) vista_cartella(&v, dir); else leggi_dischi();
   if (ricorda) { if (qui == MAX_STORIA - 1) { memmove(storia, storia + 1, sizeof storia - sizeof *storia); qui--; } qui++; snprintf(storia[qui], PATH_MAX, "%s", dir); n_storia = qui + 1; }
-  const char *n = strrchr(dir, '/'); char c[600]; fin_titolo(f, questo_pc ? "Questo PC" : v.cestino ? "Cestino" : !strcmp(dir, casa("", c, sizeof c)) ? "I miei file" : n && n[1] ? n + 1 : dir); f->sporca = true;
+  const char *n = strrchr(dir, '/'); char c[600]; static char nd[90]; for (int i = 0; i < n_dischi; i++) if (dischi[i].dove[0] && !strcmp(dischi[i].dove, dir)) { snprintf(nd, sizeof nd, "/%s", dischi[i].nome); n = nd; } fin_titolo(f, questo_pc ? "Questo PC" : v.cestino ? "Cestino" : !strcmp(dir, casa("", c, sizeof c)) ? "I miei file" : n && n[1] ? n + 1 : dir); f->sporca = true;
 }
 static void entra(Vista *w, const char *dir) { char d[PATH_MAX]; snprintf(d, sizeof d, "%s", dir); vai(d, true); }
 static void su(void) { if (questo_pc) return; char d[PATH_MAX], c[600]; snprintf(d, sizeof d, "%s", v.dir); if (v.cestino || !strcmp(d, casa("", c, sizeof c))) { vai("pc:", true); return; } for (int i = 0; i < n_dischi; i++) if (!strcmp(dischi[i].dove, d)) { vai("pc:", true); return; } char *b = strrchr(d, '/'); if (!b || b == d) return; *b = 0; vai(d, true); }
@@ -30,17 +30,17 @@ static void apri_disco(Disco *d) { if (d->dove[0]) { vai(d->dove, true); return;
 
 // Una voce della colonna a sinistra.
 static bool voce(double y, double l, const char *ico, const char *nome, bool acceso) {
-  Rett r = {8, y, l - 16, 34}; if (acceso) { riemp(f, r, 9, T.scelto); contorno(f, r, 9, velo(T.testo, 0.14), 1); } else if (sopra(f, r)) riemp(f, r, 9, velo(T.testo, 0.06));
+  Rett r = {8, y, l - 16, 34}; if (acceso) { prescelto(f, r, 9); } else if (sopra(f, r)) riemp(f, r, 9, velo(T.testo, 0.06));
   icona(f, ico, 20, y + 8.5, 17, acceso ? T.testo : T.tenue); scrivi_in(f, acceso ? MEDIO : SANS, 13.5, (Rett){47, y, l - 62, 34}, SINISTRA, T.testo, nome); return cliccato(f, r);
 }
-static void barra_uso(Rett r, double q) { riemp(f, r, r.a / 2, velo(T.testo, 0.12)); if (f->prova) return; cairo_save(f->c); percorso_tondo(f->c, r, r.a / 2); cairo_clip(f->c); cairo_pattern_t *p = cairo_pattern_create_linear(r.x, 0, r.x + r.l, 0); for (int i = 0; i < 3; i++) cairo_pattern_add_color_stop_rgb(p, i / 2.0, T.iri[i].r, T.iri[i].g, T.iri[i].b); cairo_set_source(f->c, p); cairo_pattern_destroy(p); cairo_rectangle(f->c, r.x, r.y, fmax(r.a, r.l * q), r.a); cairo_fill(f->c); cairo_restore(f->c); }
+static void barra_uso(Rett r, double q) { riemp(f, r, r.a / 2, velo(T.testo, 0.14)); riemp(f, (Rett){r.x, r.y, fmax(r.a, r.l * q), r.a}, r.a / 2, q > 0.92 ? T.errore : T.testo); }
 static void pagina_pc(Rett z) {
   char c[PATH_MAX], a[40], b[40], t[120]; int col = fmax(1, floor((z.l - 20) / 220)); double lw = floor((z.l - 20 - 10 * (col - 1) - 12) / col), alto = 60 + (6 + col - 1) / col * 74.0 + 50 + (1 + n_dischi + col - 1) / col * 104.0; scorrevole(f, z, &spc, alto); double y = z.y + 12 - spc.y;
   taglia(f, z); scrivi_in(f, FORTE, 15, (Rett){z.x + 16, y, 300, 26}, SINISTRA, T.testo, "Cartelle"); y += 34;
-  for (int i = 0; i < 6; i++) { Rett r = {z.x + 14 + i % col * (lw + 10), y + i / col * 74, lw, 64}; bool s = sopra(f, r); riemp(f, r, 12, s ? T.superficie2 : T.superficie); contorno(f, r, 12, T.bordo, 1); Elem e = {.cartella = true}; icona_elem(f, "", &e, r.x + 14, r.y + 13, 38); scrivi_in(f, MEDIO, 14, (Rett){r.x + 64, r.y, r.l - 74, 64}, SINISTRA, T.testo, LUOGHI[i].nome); if (cliccato(f, r)) { vai(casa(LUOGHI[i].dir, c, sizeof c), true); ritaglio_fine(f); return; } }
+  for (int i = 0; i < 6; i++) { Rett r = {z.x + 14 + i % col * (lw + 10), y + i / col * 74, lw, 64}; bool s = sopra(f, r); riemp(f, r, 12, velo(T.testo, s ? 0.09 : 0.045)); contorno(f, r, 12, velo(T.testo, 0.11), 1); Elem e = {.cartella = true}; icona_elem(f, "", &e, r.x + 14, r.y + 13, 38); scrivi_in(f, MEDIO, 14, (Rett){r.x + 64, r.y, r.l - 74, 64}, SINISTRA, T.testo, LUOGHI[i].nome); if (cliccato(f, r)) { vai(casa(LUOGHI[i].dir, c, sizeof c), true); ritaglio_fine(f); return; } }
   y += (6 + col - 1) / col * 74 + 10; scrivi_in(f, FORTE, 15, (Rett){z.x + 16, y, 300, 26}, SINISTRA, T.testo, "Dischi"); y += 34;
   for (int i = -1; i < n_dischi; i++) {
-    Disco *d = i >= 0 ? &dischi[i] : NULL; Rett r = {z.x + 14 + (i + 1) % col * (lw + 10), y + (i + 1) / col * 104, lw, 94}; bool s = sopra(f, r); riemp(f, r, 12, s ? T.superficie2 : T.superficie); contorno(f, r, 12, T.bordo, 1);
+    Disco *d = i >= 0 ? &dischi[i] : NULL; Rett r = {z.x + 14 + (i + 1) % col * (lw + 10), y + (i + 1) / col * 104, lw, 94}; bool s = sopra(f, r); riemp(f, r, 12, velo(T.testo, s ? 0.09 : 0.045)); contorno(f, r, 12, velo(T.testo, 0.11), 1);
     icona(f, d && d->chiavetta ? "salva" : "disco", r.x + 14, r.y + 14, 24, T.testo); scrivi_in(f, MEDIO, 14, (Rett){r.x + 50, r.y + 8, r.l - 60, 20}, SINISTRA, T.testo, d ? d->nome : "I miei file"); const char *m = d ? d->dove : casa("", c, sizeof c); struct statvfs q;
     if (*m && !statvfs(m, &q) && q.f_blocks) { long long tot = (long long)q.f_blocks * q.f_frsize, lib = (long long)q.f_bavail * q.f_frsize; peso_umano(lib, a, sizeof a); peso_umano(tot, b, sizeof b); snprintf(t, sizeof t, "%s liberi su %s", a, b); barra_uso((Rett){r.x + 14, r.y + 70, r.l - 28, 7}, 1 - (double)lib / tot); }
     else if (d) { peso_umano(d->peso, a, sizeof a); snprintf(t, sizeof t, "%s · clicca per aprirlo", a); } else snprintf(t, sizeof t, " ");
@@ -52,7 +52,7 @@ static void pagina_pc(Rett z) {
 }
 // Il percorso in alto: ogni pezzo si clicca. La cartella personale si chiama "I miei file".
 static void percorso(Rett r) {
-  char c[PATH_MAX], d[PATH_MAX]; riemp(f, r, 9, T.superficie); contorno(f, r, 9, T.bordo, 1); const char *base = questo_pc ? "Questo PC" : v.cestino ? "Cestino" : NULL; casa("", c, sizeof c); size_t n = strlen(c), k = 0; const char *radice_ = "Questo PC";
+  char c[PATH_MAX], d[PATH_MAX]; riemp(f, r, 9, velo(T.testo, 0.045)); contorno(f, r, 9, velo(T.testo, 0.11), 1); const char *base = questo_pc ? "Questo PC" : v.cestino ? "Cestino" : NULL; casa("", c, sizeof c); size_t n = strlen(c), k = 0; const char *radice_ = "Questo PC";
   if (!base) { if (!strncmp(v.dir, c, n) && (!v.dir[n] || v.dir[n] == '/')) { radice_ = "I miei file"; k = n; } else for (int i = 0; i < n_dischi; i++) { size_t q = strlen(dischi[i].dove); if (q && !strncmp(v.dir, dischi[i].dove, q) && (!v.dir[q] || v.dir[q] == '/')) { radice_ = dischi[i].nome; k = q; } } }
   // si mostrano gli ultimi pezzi che ci stanno
   char pezzi[24][NAME_MAX + 1]; size_t fino[24]; int m = 0; snprintf(pezzi[m], NAME_MAX + 1, "%s", base ? base : radice_); fino[m++] = k; if (!base) for (const char *p = v.dir + k; *p && m < 24;) { while (*p == '/') p++; const char *q = strchrnul(p, '/'); if (q > p) { snprintf(pezzi[m], NAME_MAX + 1, "%.*s", (int)(q - p), p); fino[m++] = q - v.dir; } p = q; }
@@ -63,9 +63,9 @@ static void nuovo(Fin *x, int k) { vista_comando(&v, k); }
 static void disegna(Fin *x) {
   char c[PATH_MAX]; double lat = f->l < 640 ? 0 : 200;
   if (f->prova && !f->sopra_attivo && f->fuoco != &v.nome) { if (premuto(f, XK_Left, Mod1Mask) && qui > 0) { vai(storia[--qui], false); return; } if (premuto(f, XK_Right, Mod1Mask) && qui < n_storia - 1) { vai(storia[++qui], false); return; } if (premuto(f, XK_Up, Mod1Mask) || (!f->fuoco && premuto(f, XK_BackSpace, 0))) { su(); return; } if (premuto(f, XK_f, ControlMask) || premuto(f, XK_e, ControlMask) || premuto(f, XK_F3, 0)) { f->fuoco = &cerca; cerca.sel = 0; cerca.cur = strlen(cerca.t); } if (premuto(f, XK_n, ControlMask)) nx_nexus("esplora", questo_pc ? "pc:" : v.dir); if (premuto(f, XK_w, ControlMask)) { fin_elimina(f); return; } if (premuto(f, XK_2, ControlMask | ShiftMask)) v.modo = GRIGLIA; if (premuto(f, XK_6, ControlMask | ShiftMask)) v.modo = ELENCO; if (f->fuoco == &cerca && premuto(f, XK_Escape, 0)) { campo_metti(&cerca, ""); vista_filtra(&v, ""); f->fuoco = NULL; } }
-  riemp(f, (Rett){0, 0, f->l, f->a}, 0, T.sfondo);
+  fondo(f, (Rett){0, 0, f->l, f->a}, FONDO);
   if (lat) {
-    riemp(f, (Rett){0, 0, lat, f->a}, 0, T.laterale); riemp(f, (Rett){lat - 1, 0, 1, f->a}, 0, T.bordo); double y = 12;
+    fondo(f, (Rett){0, 0, lat, f->a}, LATO); riemp(f, (Rett){lat - 1, 0, 1, f->a}, 0, T.bordo); double y = 12;
     for (int i = 0; i < 6; i++, y += 36) if (voce(y, lat, LUOGHI[i].ico, LUOGHI[i].nome, !questo_pc && !strcmp(v.dir, casa(LUOGHI[i].dir, c, sizeof c)))) { vai(c, true); return; }
     riemp(f, (Rett){18, y + 5, lat - 36, 1}, 0, T.bordo); y += 12; if (voce(y, lat, "pc", "Questo PC", questo_pc)) { vai("pc:", true); return; } y += 36;
     for (int i = 0; i < n_dischi && y < f->a - 90; i++) if (dischi[i].chiavetta) { if (voce(y, lat, "salva", dischi[i].nome, !questo_pc && dischi[i].dove[0] && !strcmp(v.dir, dischi[i].dove))) { apri_disco(&dischi[i]); return; } y += 36; }

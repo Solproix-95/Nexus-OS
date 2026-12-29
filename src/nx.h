@@ -25,11 +25,11 @@ typedef struct { double r, g, b, a; } Colore;
 enum { SANS, MEDIO, FORTE, MONO, TITOLI, SERIF, N_CARATTERI };
 enum { SINISTRA, CENTRO, DESTRA };
 enum { PIATTO, PIENO, CONTORNO, ACCESO, ROSSO };          // gli stili dei tasti (come .tasto in tema.css)
-enum { NORMALE, SENZA_BORDI, FLUTTUA };                    // i tipi di finestra (FLUTTUA: trasparente, per i menu)
+enum { NORMALE, SENZA_BORDI, FLUTTUA, TITOLO_VETRO };                    // i tipi di finestra (FLUTTUA: trasparente, per i menu)
 enum { CUR_FRECCIA, CUR_MANO, CUR_TESTO, CUR_ORIZZ, CUR_VERT, CUR_DIAG1, CUR_DIAG2, N_CURSORI };
 
 typedef struct {
-  bool chiaro; char tonalita[16];
+  bool chiaro, vetro; char tonalita[16];
   Colore sfondo, laterale, superficie, superficie2, bolla, bordo, codice, testo, tenue, ok, attenzione, errore,
       tasto, tasto_testo, iri[3], scelto;
 } Tema;
@@ -43,7 +43,7 @@ struct Fin {
   Window x; int l, a, tipo; char titolo[256];
   cairo_surface_t *sup; cairo_t *c; XImage *img; XShmSegmentInfo shm; GC gc;
   void (*disegna)(Fin *); bool (*chiudi)(Fin *); void *dati;
-  bool prova, sporca, intera, visibile, morta;
+  bool prova, sporca, intera, visibile, morta, argb; int margine;   // margine: quanto spazio lasciare in basso agli avvisi (sulla scrivania c'e' la barra)
   // l'evento di questo giro
   double mx, my, px, py; bool dentro, giu, su, giu_destro, doppio, premuto; double rotella;
   KeySym tasto; char testo[64]; unsigned mod;
@@ -73,6 +73,7 @@ void nx_esegui(const char *const *argomenti);             // apre un programma s
 void nx_resta(void);                                       // l'utente ha annullato la chiusura: il PC non si spegne piu'
 // Nexus OS installato su questo PC, diverso da quello acceso: 0 non c'e', 1 si puo' aggiornare, 2 e' gia' aggiornato.
 int nx_installato(char parte[40], char vecchia[40], char nuova[40]);
+bool nx_firefox(const char *indirizzo);                    // false: il processore e' troppo vecchio (o Firefox non c'e')
 void nx_nexus(const char *programma, const char *file);   // apre un programma di Nexus OS
 
 Fin *fin_nuova(const char *titolo, const char *classe, int l, int a, int tipo, void (*disegna)(Fin *), void *dati);
@@ -85,6 +86,7 @@ void fin_disegna_ora(Fin *f);
 // aspetto
 void tema_carica(void);
 void tema_salva(bool chiaro, const char *tonalita);
+void tema_vetro(bool si);
 void tema_colori(Tema *t, bool chiaro, const char *tonalita);
 Colore esa(unsigned rgb);
 Colore mescola(Colore a, Colore b, double quanto_a);      // come color-mix
@@ -94,7 +96,10 @@ char *nx_config(const char *nome, char *dove, size_t n);  // il percorso di un f
 // disegno (non fanno niente quando f->prova)
 void riemp(Fin *f, Rett r, double raggio, Colore c);
 void contorno(Fin *f, Rett r, double raggio, Colore c, double spesso);
-void iride(Fin *f, Rett r, double raggio, double spesso); // il bordo arcobaleno
+void prescelto(Fin *f, Rett r, double raggio);            // il "selezionato" di Nexus: un riquadro piu' chiaro con un filo di bordo, senza colori
+void evidenzia(Fin *f, Rett r, double raggio);            // un riquadro scelto fra tanti (tema, sfondo): bordo pieno, del colore del testo
+enum { LATO, FONDO, TESTATA };
+void fondo(Fin *f, Rett r, int quale);                    // il fondo di vetro di una finestra: dietro si intravede lo sfondo sfocato (lo mette il guscio)
 void icona(Fin *f, const char *nome, double x, double y, double lato, Colore c);
 void icona_cairo(cairo_t *c, const char *nome, double x, double y, double lato, Colore col, double spesso);
 void percorso_tondo(cairo_t *c, Rett r, double raggio);

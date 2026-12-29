@@ -3,10 +3,11 @@
 #include "nx.h"
 #include <grp.h>
 #include <unistd.h>
-int guscio(void); int esplora(const char *); int blocco(const char *); int impostazioni(const char *);
+int guscio(void); int esplora(const char *); int blocco(const char *); int impostazioni(const char *); int attivita(const char *); int componenti(void); int virtuale(void); int tasti(void);
 int main(int n, char **v) {
+  if (n > 1 && !strcmp(v[1], "componenti")) return componenti(); if (n > 1 && !strcmp(v[1], "virtuale")) return virtuale(); if (n > 1 && !strcmp(v[1], "tasti")) return tasti();   // senza grafica: lo lancia il servizio di sistema
   // Il desktop non gira mai come amministratore: se lo avvia il sistema, qui diventa "utente" (1000) e non puo' piu' tornare indietro.
-  if (getuid() == 0 && access("/run/nexus", F_OK) == 0) { if (setgroups(0, NULL) || setgid(1000) || setuid(1000) || setuid(0) == 0) return 1; }
+  if (getuid() == 0 && access("/run/nexus", F_OK) == 0 && !getenv("NEXUS_PROVA")) { if (setgroups(0, NULL) || setgid(1000) || setuid(1000) || setuid(0) == 0) return 1; }
   const char *p = n > 1 ? v[1] : "guscio", *a = n > 2 ? v[2] : NULL; if (!nx_apri()) return 1;
-  if (!strcmp(p, "esplora")) return esplora(a); if (!strcmp(p, "blocco")) return blocco(a); if (!strcmp(p, "impostazioni")) return impostazioni(a); return guscio();
+  if (!strcmp(p, "esplora")) return esplora(a); if (!strcmp(p, "blocco")) return blocco(a); if (!strcmp(p, "impostazioni")) return impostazioni(a); if (!strcmp(p, "attivita")) return attivita(a); return guscio();
 }

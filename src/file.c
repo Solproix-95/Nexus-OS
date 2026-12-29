@@ -138,8 +138,8 @@ static void info_di(const char *p, char *info, size_t n) { char d[600]; casa(".l
 static const char *ripristina(const char *p) {
   char info[PATH_MAX], riga[PATH_MAX + 8], dove[PATH_MAX] = "", dir[PATH_MAX], nome[NAME_MAX + 1], q[PATH_MAX]; info_di(p, info, sizeof info);
   FILE *f = fopen(info, "r"); if (f) { while (fgets(riga, sizeof riga, f)) if (!strncmp(riga, "Path=", 5)) { riga[strcspn(riga, "\n")] = 0; snprintf(dove, sizeof dove, "%s", riga + 5); } fclose(f); }
-  if (dove[0] != '/') { casa("Scrivania", dir, sizeof dir); snprintf(dove, sizeof dove, "%s%s", dir, strrchr(p, '/')); }
-  snprintf(dir, sizeof dir, "%s", dove); char *b = strrchr(dir, '/'); *b = 0; struct stat s; if (stat(dir, &s)) casa("Scrivania", dir, sizeof dir);   // la cartella di prima non c'e' piu'
+  if (dove[0] != '/') { casa("Desktop", dir, sizeof dir); snprintf(dove, sizeof dove, "%s%s", dir, strrchr(p, '/')); }
+  snprintf(dir, sizeof dir, "%s", dove); char *b = strrchr(dir, '/'); *b = 0; struct stat s; if (stat(dir, &s)) casa("Desktop", dir, sizeof dir);   // la cartella di prima non c'e' piu'
   nome_libero(dir, strrchr(dove, '/') + 1, nome, sizeof nome); snprintf(q, sizeof q, "%s/%s", dir, nome); int e = sposta_uno(p, q); if (!e) unlink(info); return spiega(e);
 }
 const char *operazione_qui(int tipo, char **v, int n, const char *dest) {

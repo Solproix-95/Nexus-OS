@@ -3,7 +3,7 @@
 # scrivendo in /run/nexus/comandi. Accetta solo i comandi qui sotto, e solo sui dischi che ha elencato lui.
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 D=/run/nexus/dischi
-pulito() { printf '%s' "$1" | tr -d '|/\\\n\r' | tr -cd '[:print:]\200-\377' | cut -c1-40; }
+pulito() { printf '%s' "$1" | tr -d '|/\\\n\r\t' | sed 's/[[:cntrl:]]//g; s/  */ /g; s/^ //; s/ $//' | head -c 48; }
 # Una riga per partizione: dispositivo|nome|tipo|byte|1 se si stacca|dove e' montato
 elenca() {
   mio=$(cat /run/nexus/disco-dati /run/nexus/disco-sistema 2>/dev/null)
@@ -11,7 +11,7 @@ elenca() {
     [ -e "$g/size" ] || continue; d=${g##*/}; case " $(echo $mio) " in *" $d "*) continue;; esac
     [ -e $g/${d}1 ] || [ -e $g/${d}p1 ] && continue   # contano le partizioni, non il disco intero
     s=$(cat $g/size); [ "$s" -gt 4000 ] || continue
-    LABEL= TYPE=; eval "$(blkid -o export /dev/$d 2>/dev/null | sed -n "s/'//g;s/^\(LABEL\|TYPE\)=\(.*\)/\1='\2'/p")"
+    LABEL=$(blkid -o value -s LABEL /dev/$d 2>/dev/null); TYPE=$(blkid -o value -s TYPE /dev/$d 2>/dev/null)
     case $TYPE in vfat|ntfs|exfat|ext2|ext3|ext4|iso9660) ;; *) continue;; esac
     [ "$LABEL" = NEXUS-DATI ] && continue
     base=$g; [ -e $g/partition ] && base=$(readlink -f $g/..); r=$(cat $base/removable 2>/dev/null); readlink -f $base | grep -q /usb && r=1
@@ -36,6 +36,7 @@ installato() {
     v=$(cat $m/nexus/versione 2>/dev/null); [ "$v" ] && [ -f $m/nexus/sistema.sfs ] && [ -f $m/avvio/extlinux.conf ] && echo "$d|$v"; [ "$t" ] && umount $t
   done
 }
+componenti() { /usr/bin/nexus componenti >/run/nexus/componenti.n 2>/dev/null && chmod 644 /run/nexus/componenti.n && mv /run/nexus/componenti.n /run/nexus/componenti; }
 aggiorna() { installato >$D-nexus.n; chmod 644 $D-nexus.n; mv $D-nexus.n $D-nexus; interi >$D-interi.n; chmod 644 $D-interi.n; mv $D-interi.n $D-interi; elenca >$D.n; cmp -s $D.n $D 2>/dev/null || { chmod 644 $D.n; mv $D.n $D; }; }
 monta() {
   r=$(grep "^$1|" $D) || return; IFS='|' read -r d n t b s m <<F
@@ -48,16 +49,18 @@ F
 smonta() { grep -q "^$1|" $D && { sync; umount /media/$1 && rmdir /media/$1; }; }
 # Quando una chiavetta viene tolta senza espellerla, la sua cartella vuota sparisce.
 orfani() { for p in /media/*; do [ -d "$p" ] && [ ! -e /sys/class/block/${p##*/} ] && { umount -l $p 2>/dev/null; rmdir $p; }; done; }
-exec 3<>/run/nexus/comandi; prima=; giri=0
+exec 3<>/run/nexus/comandi; prima=; giri=0; /usr/share/nexus/prestazioni ricorda
 while :; do
   giri=$((giri + 1)); [ $giri -ge 300 ] && { giri=0; date +%s >/home/.ora; }   # ogni 10 minuti ci si segna l'ora, per chi ha la pila scarica
-  ora=$(echo /sys/class/block/*); [ "$ora" = "$prima" ] || { sleep 1; orfani; aggiorna; prima=$ora; }
+  ora=$(echo /sys/class/block/* /sys/bus/usb/devices/*); [ "$ora" = "$prima" ] || { sleep 1; orfani; aggiorna; prima=$ora; componenti & }
   if read -r -t 2 c x resto <&3; then
     case $c in
       spegni) sync; poweroff;; riavvia) sync; reboot;;
       monta) monta "$x"; aggiorna;; smonta) smonta "$x"; aggiorna;;
       installa) /usr/share/nexus/installa "$x"; aggiorna;;
       aggiorna) grep -q "^$x|" $D-nexus && /usr/share/nexus/aggiorna-pc "$x"; aggiorna;;
+      componenti) componenti;; prestazioni) /usr/share/nexus/prestazioni "$x";;
+      wifi-cerca) /usr/share/nexus/rete cerca;; wifi-collega) /usr/share/nexus/rete collega "$x" "$resto";; wifi-dimentica) /usr/share/nexus/rete dimentica "$x";;
       ora) echo "$x $resto" | grep -Eq '^20[0-9][0-9]-[01][0-9]-[0-3][0-9] [0-2][0-9]:[0-5][0-9]$' && TZ=CET-1CEST,M3.5.0,M10.5.0/3 date -s "$x $resto" >/dev/null && { TZ=CET-1CEST,M3.5.0,M10.5.0/3 hwclock -w -l; rm -f /run/nexus/ora-dubbia; date +%s >/home/.ora; };;
     esac
   fi

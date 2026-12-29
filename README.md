@@ -1,13 +1,13 @@
 # Nexus OS
 
 Un sistema operativo leggero, in italiano, per PC vecchi con 1 GB di RAM. Si usa come Windows: scrivania, barra al centro,
-menu Start, gestione file, editor di testo, impostazioni. Sotto c'è Linux 6.18 LTS a 32 bit, configurato da noi; il desktop è scritto in C da zero.
+menu Start, gestione file, Firefox, editor di testo, gestione attività, impostazioni. Sotto c'è Linux 6.18 LTS a 32 bit, configurato da noi; il desktop è scritto in C da zero.
 
 ## Le cartelle
 - `src/` il desktop e i programmi, in C (`guscio.c` scrivania, barra e finestre; `esplora.c` gestione file; `blocco.c` editor;
-  `impostazioni.c`; `nx.c` la libreria grafica; `file.c` tutto quello che si fa sui file)
+  `impostazioni.c`; `attivita.c` gestione attività; `componenti.c` riconosce i pezzi del PC; `nx.c` la libreria grafica; `file.c` tutto quello che si fa sui file)
 - `kernel/` la configurazione di Linux
-- `radice/` i file di sistema (avvio dei servizi, dischi, spegnimento)
+- `radice/` i file di sistema (avvio dei servizi, dischi, rete, prestazioni, spegnimento, impostazioni di Firefox)
 - `avvio/` il menu di avvio e il primo programma che parte
 - `caratteri/` i font, con le loro licenze
 - `strumenti/` gli script che compilano tutto e creano la ISO
@@ -32,5 +32,6 @@ Su Ubuntu 24.04 a 64 bit, come root (servono gcc, flex, bison, bc, libelf-dev, r
     ../nexus-os/strumenti/4-iso.sh     $PWD
 
 ## Cosa c'è dentro, oltre al nostro codice
-Linux (GPL-2.0, sorgenti su kernel.org, nessuna modifica), i pacchetti di Alpine Linux 3.25 (busybox, musl, Xorg, cairo, e2fsprogs, syslinux:
+Linux (GPL-2.0, sorgenti su kernel.org, nessuna modifica), i pacchetti di Alpine Linux 3.25 (busybox, musl, Xorg, cairo, e2fsprogs, syslinux, wpa_supplicant, Firefox ESR, firmware delle schede di rete:
 sorgenti su git.alpinelinux.org), stb_image (pubblico dominio), icone Lucide (ISC), caratteri con licenza OFL.
+Firefox è un marchio di Mozilla: è quello di Alpine, non modificato (solo le impostazioni in `radice/usr/lib/firefox-esr/`).

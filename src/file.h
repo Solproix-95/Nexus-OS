@@ -5,7 +5,7 @@
 #include <sys/types.h>
 #include <time.h>
 
-typedef struct { char nome[NAME_MAX + 1]; bool cartella, scelto; off_t peso; time_t quando; int speciale; } Elem;
+typedef struct { char nome[NAME_MAX + 1]; bool cartella, scelto; off_t peso; time_t quando; int speciale, gx, gy; } Elem;   // gx, gy: la casella sulla scrivania
 enum { SP_NIENTE, SP_PC, SP_CESTINO };                      // elementi fissi della scrivania
 enum { COPIA, SPOSTA, CESTINA, ELIMINA, RIPRISTINA };       // le operazioni lunghe
 

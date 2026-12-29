@@ -1,0 +1,52 @@
+#!/bin/sh
+# La rete: accende da sola le schede via cavo e senza fili (interne, PCI o USB) e chiede l'indirizzo al modem.
+#   rete            il servizio, sempre in moto: scrive in /run/nexus/rete come va e in /run/nexus/wifi le reti che si vedono
+#   rete collega <nome in esadecimale> [password in esadecimale]     rete dimentica <nome>     rete cerca
+# Le reti salvate, con le password, stanno in /home/.rete.conf: lo legge solo l'amministratore. Le password non passano mai dai registri.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+R=/run/nexus; C=/home/.rete.conf; umask 077
+prepara() { [ -s $C ] || printf 'ctrl_interface=/run/wpa\ncountry=IT\nap_scan=1\n' >$C; chmod 600 $C; }
+schede_wifi() { for g in /sys/class/net/*; do [ -d $g/phy80211 ] && echo ${g##*/}; done; }
+esa() { hexdump -v -e '1/1 "%02x"'; }
+testo() { printf '%b' "$(echo "$1" | sed 's/\(..\)/\\x\1/g')"; }
+giusto() { case $1 in ''|*[!0-9a-f]*) return 1;; esac; [ $((${#1} % 2)) = 0 ] && [ ${#1} -le "$2" ]; }
+togli() { awk -v s="ssid=$1" '/^network=\{/{b=$0; f=1; t=0; next} f{b=b "\n" $0; x=$0; gsub(/[ \t]/,"",x); if(x==s)t=1; if($0=="}"){if(!t)print b; f=0}; next} {print}' $C >$C.n && mv $C.n $C; }
+ricarica() { for i in $(schede_wifi); do wpa_cli -p /run/wpa -i $i reconfigure >/dev/null 2>&1; done; }
+case $1 in
+  collega)
+    prepara; giusto "$2" 64 || exit 1; [ -z "$3" ] || giusto "$3" 126 || exit 1; p=$(testo "$3"); n=$(printf %s "$p" | wc -c); togli "$2"; pr=$(($(grep -c '^network=' $C) + $(date +%s) / 60 % 100000))
+    { echo 'network={'; echo "	ssid=$2"; echo "	scan_ssid=1"; echo "	priority=$pr"; if [ "$3" ]; then [ $n -ge 8 ] && [ $n -le 63 ] || exit 1; printf '\tpsk="%s"\n' "$p"; echo '	key_mgmt=WPA-PSK WPA-PSK-SHA256 SAE'; echo '	ieee80211w=1'; else echo '	key_mgmt=NONE'; fi; echo '}'; } >>$C; ricarica; exit;;
+  dimentica) prepara; giusto "$2" 64 && togli "$2" && ricarica; exit;;
+  cerca) for i in $(schede_wifi); do wpa_cli -p /run/wpa -i $i scan >/dev/null 2>&1; done; exit;;
+esac
+prepara; mkdir -p /run/wpa; giro=0; ora_presa=
+pubblica() { chmod 644 $1.n; cmp -s $1.n $1 && rm $1.n || mv $1.n $1; }
+indirizzo() { ip -4 addr show dev $1 2>/dev/null | awk '/inet /{sub("/.*","",$2); print $2; exit}'; }
+dhcp() { [ -f $R/dhcp-$1.pid ] && kill -0 $(cat $R/dhcp-$1.pid) 2>/dev/null && return; IF_METRIC=$2 udhcpc -b -S -i $1 -p $R/dhcp-$1.pid -t 5 -T 2 -A 5 </dev/null >/dev/null 2>&1 & }
+senza_dhcp() { [ -f $R/dhcp-$1.pid ] && kill $(cat $R/dhcp-$1.pid) 2>/dev/null; rm -f $R/dhcp-$1.pid; ip addr flush dev $1 2>/dev/null; ip route flush dev $1 2>/dev/null; }
+# L'ora giusta, una volta sola, appena c'e' Internet (serve anche ai siti sicuri: con la data sbagliata non si aprono).
+metti_ora() { [ $ora_presa ] && return; ora_presa=si; ( for n in 1 2 3 4 5; do if timeout 20 ntpd -n -q -p pool.ntp.org >/dev/null 2>&1; then TZ=CET-1CEST,M3.5.0,M10.5.0/3 hwclock -w -l; rm -f $R/ora-dubbia; date +%s >/home/.ora; break; fi; sleep 20; done ) & }
+while :; do
+  : >$R/rete.n; : >$R/wifi.n
+  for g in /sys/class/net/*; do
+    i=${g##*/}; [ -e $g/device ] || [ -d $g/phy80211 ] || continue
+    if [ -d $g/phy80211 ]; then
+      for k in $g/phy80211/rfkill*; do [ -e $k/soft ] && [ "$(cat $k/soft)" = 1 ] && echo 0 >$k/soft; done 2>/dev/null; if grep -q 1 $g/phy80211/rfkill*/hard 2>/dev/null; then echo "wifi|$i|spento||" >>$R/rete.n; continue; fi
+      [ -S /run/wpa/$i ] || { ip link set $i up 2>/dev/null; wpa_supplicant -B -i $i -c $C -D nl80211,wext >/dev/null 2>&1; sleep 1; }
+      w=$(wpa_cli -p /run/wpa -i $i status 2>/dev/null); st=$(echo "$w" | sed -n 's/^wpa_state=//p'); nome=$(printf '%b' "$(echo "$w" | sed -n 's/^ssid=//p' | sed 's/\\"/"/g')" | esa); v=$(cat $R/ultima-$i 2>/dev/null)
+      if [ "$st" = COMPLETED ]; then
+        [ "$v" = "$nome" ] || { senza_dhcp $i; echo "$nome" >$R/ultima-$i; }; dhcp $i 300; a=$(indirizzo $i); q=$(wpa_cli -p /run/wpa -i $i signal_poll 2>/dev/null | sed -n 's/^RSSI=//p'); q=$(( (${q:--60} + 100) * 2 )); [ $q -gt 100 ] && q=100; [ $q -lt 1 ] && q=1; [ "$a" ] && metti_ora; echo "wifi|$i|$([ "$a" ] && echo collegato || echo attesa)|$a|$nome|$q" >>$R/rete.n
+      else
+        [ "$v" ] && { senza_dhcp $i; rm -f $R/ultima-$i; }; s=scollegato; case $st in ASSOCIATING|ASSOCIATED|AUTHENTICATING|4WAY_HANDSHAKE|GROUP_HANDSHAKE) s=attesa;; esac; wpa_cli -p /run/wpa -i $i list_networks 2>/dev/null | grep -q TEMP-DISABLED && s=password; echo "wifi|$i|$s||" >>$R/rete.n
+        [ $((giro % 5)) = 0 ] && wpa_cli -p /run/wpa -i $i scan >/dev/null 2>&1
+      fi
+      [ $((giro % 20)) = 1 ] && wpa_cli -p /run/wpa -i $i scan >/dev/null 2>&1
+      # bssid / frequenza / segnale / protezione / nome: una riga per rete, tenendo il punto piu' forte
+      wpa_cli -p /run/wpa -i $i scan_results 2>/dev/null | tail -n +2 | awk -F '\t' '$5!="" && $5 !~ /^(\\x00)+$/ && (!($5 in m) || $3>m[$5]) {m[$5]=$3; f[$5]=$4} END{for(k in m) print m[k] "\t" f[k] "\t" k}' | sort -rn | head -24 | while IFS="$(printf '\t')" read -r db pr n; do
+        h=$(printf '%b' "$(echo "$n" | sed 's/\\"/"/g')" | esa); q=$(( (db + 100) * 2 )); [ $q -gt 100 ] && q=100; [ $q -lt 1 ] && q=1; case $pr in *WPA*|*RSN*) case $pr in *EAP*) t=3;; *) t=1;; esac;; *WEP*) t=2;; *) t=0;; esac; k=0; grep -q "ssid=$h\$" $C && k=1; echo "$h|$q|$t|$k"; done >>$R/wifi.n
+    else
+      [ "$(cat $g/flags)" ] && ip link set $i up 2>/dev/null; if [ "$(cat $g/carrier 2>/dev/null)" = 1 ]; then dhcp $i 100; a=$(indirizzo $i); [ "$a" ] && metti_ora; echo "cavo|$i|$([ "$a" ] && echo collegato || echo attesa)|$a|" >>$R/rete.n; else [ -f $R/dhcp-$i.pid ] && senza_dhcp $i; echo "cavo|$i|scollegato||" >>$R/rete.n; fi
+    fi
+  done
+  pubblica $R/rete; pubblica $R/wifi; giro=$((giro + 1)); sleep 4
+done

@@ -46,11 +46,11 @@ static void sfuma(cairo_t *c, double y0, double y1, Colore a, Colore b) { cairo_
 void icona_elem(Fin *f, const char *dir, const Elem *e, double x, double y, double s) {
   if (f->prova) return;
   cairo_t *c = f->c; cairo_save(c); cairo_translate(c, x, y); cairo_scale(c, s / 48, s / 48);
-  if (e->speciale == SP_PC) { sfuma(c, 6, 36, esa(0x34323d), esa(0x1c1b22)); percorso_tondo(c, (Rett){3, 6, 42, 28}, 4); cairo_fill(c); cairo_pattern_t *p = cairo_pattern_create_linear(3, 6, 45, 34); for (int i = 0; i < 3; i++) cairo_pattern_add_color_stop_rgb(p, i / 2.0, T.iri[i].r, T.iri[i].g, T.iri[i].b); cairo_set_source(c, p); cairo_pattern_destroy(p); cairo_set_line_width(c, 1.8); percorso_tondo(c, (Rett){4, 7, 40, 26}, 3.5); cairo_stroke(c); cairo_set_source_rgb(c, 0.55, 0.54, 0.58); cairo_rectangle(c, 21, 34, 6, 5); cairo_fill(c); percorso_tondo(c, (Rett){14, 39, 20, 3}, 1.5); cairo_fill(c); }
+  if (e->speciale == SP_PC) { sfuma(c, 6, 36, esa(0x34323d), esa(0x1c1b22)); percorso_tondo(c, (Rett){3, 6, 42, 28}, 4); cairo_fill(c); cairo_set_source_rgb(c, 0.62, 0.61, 0.66); cairo_set_line_width(c, 1.6); percorso_tondo(c, (Rett){4, 7, 40, 26}, 3.5); cairo_stroke(c); cairo_set_source_rgb(c, 0.55, 0.54, 0.58); cairo_rectangle(c, 21, 34, 6, 5); cairo_fill(c); percorso_tondo(c, (Rett){14, 39, 20, 3}, 1.5); cairo_fill(c); }
   else if (e->speciale == SP_CESTINO) { bool pieno = e->peso > 0; if (pieno) { cairo_set_source_rgb(c, 0.93, 0.91, 0.87); percorso_tondo(c, (Rett){15, 5, 11, 14}, 1.5); cairo_fill(c); cairo_set_source_rgb(c, T.iri[1].r, T.iri[1].g, T.iri[1].b); percorso_tondo(c, (Rett){24, 7, 9, 12}, 1.5); cairo_fill(c); }
     sfuma(c, 12, 44, esa(0x5a5866), esa(0x33313b)); cairo_move_to(c, 9, 14); cairo_line_to(c, 39, 14); cairo_line_to(c, 36, 41); cairo_curve_to(c, 35.8, 43, 34.5, 44, 33, 44); cairo_line_to(c, 15, 44); cairo_curve_to(c, 13.5, 44, 12.2, 43, 12, 41); cairo_close_path(c); cairo_fill(c);
     cairo_set_source_rgba(c, 1, 1, 1, 0.22); cairo_set_line_width(c, 1.8); for (int i = -1; i < 2; i++) { cairo_move_to(c, 24 + i * 7, 20); cairo_line_to(c, 24 + i * 6, 38); } cairo_stroke(c); cairo_set_source_rgb(c, 0.5, 0.49, 0.55); percorso_tondo(c, (Rett){7, 12, 34, 4}, 2); cairo_fill(c); }
-  else if (e->cartella) { cairo_new_path(c); sfuma(c, 6, 20, esa(0xe08a3c), esa(0xc9702f)); percorso_tondo(c, (Rett){4, 8, 20, 14}, 4); cairo_fill(c); percorso_tondo(c, (Rett){4, 12, 40, 24}, 4); cairo_fill(c); sfuma(c, 15, 41, esa(0xffcb8d), esa(0xffa85a)); percorso_tondo(c, (Rett){4, 16, 40, 25}, 4); cairo_fill(c); cairo_set_source_rgba(c, 1, 1, 1, 0.35); cairo_rectangle(c, 8, 16.2, 32, 1); cairo_fill(c); }
+  else if (e->cartella) { cairo_new_path(c); sfuma(c, 6, 20, esa(0xe08a3c), esa(0xc9702f)); percorso_tondo(c, (Rett){4, 8, 20, 14}, 2); cairo_fill(c); percorso_tondo(c, (Rett){4, 12, 40, 24}, 2); cairo_fill(c); sfuma(c, 15, 41, esa(0xffcb8d), esa(0xffa85a)); percorso_tondo(c, (Rett){4, 16, 40, 25}, 2); cairo_fill(c); cairo_set_source_rgba(c, 1, 1, 1, 0.35); cairo_rectangle(c, 8, 16.2, 32, 1); cairo_fill(c); }
   else {
     char p[PATH_MAX]; snprintf(p, sizeof p, "%s/%s", dir, e->nome); cairo_surface_t *m = e_immagine(e->nome) ? miniatura(p, e) : NULL;
     if (m) { double l = cairo_image_surface_get_width(m), a = cairo_image_surface_get_height(m), k = fmin(40 / l, 40 / a); Rett r = {24 - l * k / 2, 24 - a * k / 2, l * k, a * k}; cairo_save(c); percorso_tondo(c, r, 3); cairo_clip(c); cairo_translate(c, r.x, r.y); cairo_scale(c, k, k); cairo_set_source_surface(c, m, 0, 0); cairo_paint(c); cairo_restore(c); cairo_set_source_rgba(c, 1, 1, 1, 0.25); cairo_set_line_width(c, 1); percorso_tondo(c, r, 3); cairo_stroke(c); }
@@ -69,15 +69,19 @@ void icona_elem(Fin *f, const char *dir, const Elem *e, double x, double y, doub
 // L'icona di un programma: la cartella, il foglio con la matita, l'ingranaggio; per gli altri un quadrato con l'iniziale.
 void icona_app(Fin *f, const char *app, double x, double y, double s) {
   if (f->prova) return;
+  if (!strcmp(app, "firefox")) {   // il logo vero, dal pacchetto di Firefox: si rimpicciolisce una volta sola per misura
+    static struct { int lato; cairo_surface_t *s; } m[6]; static cairo_surface_t *g; static bool provato; if (!provato) { provato = true; g = cairo_image_surface_create_from_png("/usr/lib/firefox-esr/browser/chrome/icons/default/default128.png"); if (cairo_surface_status(g)) g = NULL; }
+    if (g) { int i = 0, l = round(s); while (i < 5 && m[i].s && m[i].lato != l) i++; if (!m[i].s || m[i].lato != l) { if (m[i].s) cairo_surface_destroy(m[i].s); m[i].lato = l; m[i].s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, l, l); cairo_t *c = cairo_create(m[i].s); double k = (double)l / cairo_image_surface_get_width(g); cairo_scale(c, k, k); cairo_set_source_surface(c, g, 0, 0); cairo_pattern_set_filter(cairo_get_source(c), CAIRO_FILTER_BEST); cairo_paint(c); cairo_destroy(c); } cairo_set_source_surface(f->c, m[i].s, round(x), round(y)); cairo_paint(f->c); return; }
+  }
   if (!strcmp(app, "esplora")) { Elem e = {.cartella = true}; icona_elem(f, "", &e, x, y, s); return; }
   cairo_t *c = f->c; cairo_save(c); cairo_translate(c, x, y); cairo_scale(c, s / 48, s / 48);
   if (!strcmp(app, "blocco")) {
-    sfuma(c, 4, 44, esa(0xfbf9f4), esa(0xe2ddd3)); percorso_tondo(c, (Rett){7, 5, 32, 39}, 5); cairo_fill(c); cairo_set_source_rgb(c, T.iri[0].r, T.iri[0].g, T.iri[0].b); percorso_tondo(c, (Rett){7, 5, 32, 7}, 3.5); cairo_fill(c);
+    sfuma(c, 4, 44, esa(0xfbf9f4), esa(0xe2ddd3)); percorso_tondo(c, (Rett){7, 5, 32, 39}, 2.5); cairo_fill(c); cairo_set_source_rgb(c, T.iri[0].r, T.iri[0].g, T.iri[0].b); percorso_tondo(c, (Rett){7, 5, 32, 7}, 2.5); cairo_fill(c);
     cairo_set_source_rgb(c, 0.6, 0.58, 0.63); for (int i = 0; i < 4; i++) { percorso_tondo(c, (Rett){13, 18 + i * 5.5, i == 3 ? 10 : 20, 2}, 1); cairo_fill(c); }
     cairo_translate(c, 44, 24); cairo_rotate(c, M_PI / 4); sfuma(c, 0, 20, esa(0x57b8e8), esa(0x3a8fc0)); percorso_tondo(c, (Rett){-3.2, -3, 6.4, 21}, 1.5); cairo_fill(c); cairo_set_source_rgb(c, 0.95, 0.8, 0.6); cairo_move_to(c, -3.2, 18); cairo_line_to(c, 3.2, 18); cairo_line_to(c, 0, 25); cairo_close_path(c); cairo_fill(c);
   } else {
-    sfuma(c, 4, 44, esa(0x4a4854), esa(0x2a2932)); percorso_tondo(c, (Rett){4, 4, 40, 40}, 10); cairo_fill(c);
-    if (!strcmp(app, "impostazioni")) icona_cairo(c, "impostazioni", 11, 11, 26, esa(0xf1ede4), 2); else { char b[8]; int n = u8_avanti(app, 0, strlen(app)); snprintf(b, sizeof b, "%.*s", n, app); if (b[0] >= 'a' && b[0] <= 'z') b[0] -= 32; scrivi_cairo(c, FORTE, 22, 24 - largo(FORTE, 22, b, -1) / 2, 32, esa(0xf1ede4), b, -1); }
+    sfuma(c, 4, 44, esa(0x4a4854), esa(0x2a2932)); percorso_tondo(c, (Rett){4, 4, 40, 40}, 5); cairo_fill(c);
+    if (!strcmp(app, "attivita")) { icona_cairo(c, "attivita", 11, 11, 26, esa(0xf1ede4), 2); } else if (!strcmp(app, "impostazioni")) icona_cairo(c, "impostazioni", 11, 11, 26, esa(0xf1ede4), 2); else { char b[8]; int n = u8_avanti(app, 0, strlen(app)); snprintf(b, sizeof b, "%.*s", n, app); if (b[0] >= 'a' && b[0] <= 'z') b[0] -= 32; scrivi_cairo(c, FORTE, 22, 24 - largo(FORTE, 22, b, -1) / 2, 32, esa(0xf1ede4), b, -1); }
   }
   cairo_restore(c);
 }
@@ -86,7 +90,9 @@ void icona_app(Fin *f, const char *app, double x, double y, double s) {
 static bool c_e(const char *p) { return !access(p, X_OK); }
 void apri_file(Fin *f, const char *p) {
   const char *n = strrchr(p, '/'); n = n ? n + 1 : p;
-  if (e_immagine(n)) avvisa(f, "Per ora le immagini si usano come sfondo: tasto destro, “Usa come sfondo”");
+  static const char *const web[] = {"pdf", "html", "htm", "svg", "webp", "png", "jpg", "jpeg", "gif", "bmp", "mp4", "webm", "mp3", "ogg", "opus", "wav", "flac", "m4a", NULL};
+  if (finisce(n, web)) { char u[PATH_MAX * 3 + 8] = "file://", *o = u + 7; for (const char *q = p; *q && o < u + sizeof u - 4; q++) if (strchr("%#?\"<> ", *q) || (unsigned char)*q >= 0x80) o += sprintf(o, "%%%02X", (unsigned char)*q); else *o++ = *q; *o = 0; if (nx_firefox(u)) avvisa(f, "Apro %.80s con Firefox…", n); else avvisa(f, "Questo tipo di file si apre con Firefox, ma il processore è troppo vecchio"); }
+  else if (e_immagine(n)) avvisa(f, "Per ora questa immagine si usa solo come sfondo: tasto destro, “Usa come sfondo”");
   else if (e_windows(n)) {
     if (!c_e("/usr/bin/wine")) { avvisa(f, "I programmi di Windows non sono ancora installati"); return; }
     char d[PATH_MAX]; snprintf(d, sizeof d, "%s", p); const char *a[] = {"/usr/share/nexus/apri-windows", p, NULL}; nx_esegui(a); avvisa(f, "Apro %s… la prima volta ci vuole un po'", n);
@@ -102,6 +108,24 @@ static void apri_elem(Vista *w, int i) {
 }
 
 // ---------------------------------------------------------------- contenuto
+// --- la griglia della scrivania: ogni icona ha la sua casella. Quelle spostate a mano stanno in ~/.config/nexus/scrivania ("colonna riga nome"),
+// le altre riempiono i posti liberi dall'alto in basso, come su Windows.
+#define CASELLA 100
+static int colonne(Vista *w) { return fmax(1, floor((w->zona.l - 16) / CASELLA)); }
+static int righe(Vista *w) { return fmax(1, floor((w->zona.a - 16) / CASELLA)); }
+static int in_casella(Vista *w, int x, int y, int tranne) { for (int i = 0; i < w->n; i++) if (i != tranne && w->v[i].gx == x && w->v[i].gy == y) return i; return -1; }
+static void caselle_sistema(Vista *w) {
+  w->griglia_nuova = false; int c = colonne(w), r = righe(w); for (int i = 0; i < w->n; i++) w->v[i].gx = w->v[i].gy = -1;
+  char p[600], b[NAME_MAX + 40]; FILE *f = fopen(nx_config("scrivania", p, sizeof p), "r"); while (f && fgets(b, sizeof b, f)) { int x, y, k = 0; b[strcspn(b, "\n")] = 0; if (sscanf(b, "%d %d %n", &x, &y, &k) < 2 || !k) continue; for (int i = 0; i < w->n; i++) if (w->v[i].gx < 0 && !strcmp(w->v[i].nome, b + k) && x >= 0 && y >= 0 && x < c && y < r && in_casella(w, x, y, i) < 0) { w->v[i].gx = x; w->v[i].gy = y; break; } } if (f) fclose(f);
+  int k = 0; for (int i = 0; i < w->n; i++) if (w->v[i].gx < 0) { while (k < c * r && in_casella(w, k / r, k % r, i) >= 0) k++; w->v[i].gx = k / r; w->v[i].gy = k % r; k++; }
+}
+static void caselle_salva(Vista *w) { char p[600], *t = malloc((size_t)w->n * (NAME_MAX + 32) + 1); size_t k = 0; t[0] = 0; for (int i = 0; i < w->n; i++) if (!strchr(w->v[i].nome, '\n')) k += sprintf(t + k, "%d %d %s\n", w->v[i].gx, w->v[i].gy, w->v[i].nome); scrivi_sicuro(nx_config("scrivania", p, sizeof p), t, k); free(t); }
+// Sposta le icone scelte di (dx, dy) caselle; se un posto e' occupato si va nel piu' vicino libero.
+static void caselle_sposta(Vista *w, int dx, int dy) {
+  int c = colonne(w), r = righe(w), x[400], y[400], n = w->n < 400 ? w->n : 400; for (int i = 0; i < n; i++) if (w->v[i].scelto) { x[i] = (int)fmax(0, fmin(c - 1, w->v[i].gx + dx)); y[i] = (int)fmax(0, fmin(r - 1, w->v[i].gy + dy)); } for (int i = 0; i < n; i++) if (w->v[i].scelto) w->v[i].gx = -1;
+  for (int i = 0; i < n; i++) if (w->v[i].scelto) { int mx = x[i], my = y[i], meglio = 1 << 30; for (int a = 0; a < c; a++) for (int b = 0; b < r; b++) { int d = (a - x[i]) * (a - x[i]) + (b - y[i]) * (b - y[i]); if (d < meglio && in_casella(w, a, b, i) < 0) { meglio = d; mx = a; my = b; } } w->v[i].gx = mx; w->v[i].gy = my; }
+  caselle_salva(w);
+}
 static void prepara_mostra(Vista *w) {
   free(w->mostra); w->mostra = malloc((w->n + 1) * sizeof(int)); w->n_mostra = 0;
   for (int i = 0; i < w->n; i++) if (!w->filtro[0] || strcasestr(w->v[i].nome, w->filtro)) w->mostra[w->n_mostra++] = i;
@@ -109,11 +133,11 @@ static void prepara_mostra(Vista *w) {
 void vista_rileggi(Vista *w) {
   Elem *v; int n = elenca(w->dir, &v); w->errore = n < 0 ? spiega(-n) : NULL; if (n < 0) { n = 0; v = NULL; }
   for (int i = 0; i < n; i++) for (int k = 0; k < w->n; k++) if (w->v[k].scelto && !w->v[k].speciale && !strcmp(w->v[k].nome, v[i].nome)) { v[i].scelto = true; break; }
-  if (w->modo == SCRIVANIA) {   // sulla scrivania ci sono sempre anche "Questo PC" e il cestino
+  if (w->modo == SCRIVANIA) {   // sul desktop ci sono sempre anche "Questo PC" e il cestino
     Elem *q = calloc(n + 2, sizeof *q); if (n) memcpy(q + 2, v, n * sizeof *q); free(v); v = q; n += 2; strcpy(q[0].nome, "Questo PC"); q[0].speciale = SP_PC; q[0].cartella = true; strcpy(q[1].nome, "Cestino"); q[1].speciale = SP_CESTINO; q[1].cartella = true;
     Elem *c; int m = elenca(cestino_file(), &c); q[1].peso = m > 0 ? m : 0; free(c); for (int i = 0; i < 2 && i < w->n; i++) q[i].scelto = w->v[i].scelto;
   }
-  free(w->v); w->v = v; w->n = n; w->rinomina = -1; if (w->ancora >= n) w->ancora = -1; if (w->fuoco >= n) w->fuoco = -1;
+  free(w->v); w->v = v; w->n = n; w->rinomina = -1; w->tira = w->sopra_a = -1; w->tirando = false; w->griglia_nuova = true; if (w->ancora >= n) w->ancora = -1; if (w->fuoco >= n) w->fuoco = -1;
   if (w->da_rinominare[0]) { for (int i = 0; i < n; i++) { bool s = !strcmp(v[i].nome, w->da_rinominare) && !v[i].speciale; if (s) { w->rinomina = i; w->ancora = w->fuoco = i; campo_metti(&w->nome, v[i].nome); const char *p = strrchr(v[i].nome, '.'); w->nome.cur = p && p != v[i].nome && !v[i].cartella ? p - v[i].nome : (int)strlen(v[i].nome); w->f->fuoco = &w->nome; } v[i].scelto = s; } if (w->rinomina < 0 && w->f->fuoco == &w->nome) w->f->fuoco = NULL; w->da_rinominare[0] = 0; }
   prepara_mostra(w); w->f->sporca = true;
 }
@@ -127,7 +151,7 @@ void vista_cartella(Vista *w, const char *dir) {
   if (w->modo == SCRIVANIA) inotify_add_watch(w->guarda, cestino_file(), IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO);
   vista_rileggi(w);
 }
-void vista_nuova(Vista *w, Fin *f, int modo, void (*entra)(Vista *, const char *)) { memset(w, 0, sizeof *w); w->f = f; w->modo = modo; w->entra = entra; w->rinomina = w->ancora = w->fuoco = w->segno = -1; w->guarda = inotify_init1(IN_NONBLOCK | IN_CLOEXEC); nx_fd(w->guarda, cambiato, w); }
+void vista_nuova(Vista *w, Fin *f, int modo, void (*entra)(Vista *, const char *)) { memset(w, 0, sizeof *w); w->f = f; w->modo = modo; w->entra = entra; w->rinomina = w->ancora = w->fuoco = w->segno = w->tira = w->sopra_a = -1; w->guarda = inotify_init1(IN_NONBLOCK | IN_CLOEXEC); nx_fd(w->guarda, cambiato, w); }
 int vista_scelti(Vista *w, long long *peso) { int n = 0; if (peso) *peso = 0; for (int i = 0; i < w->n; i++) if (w->v[i].scelto) { n++; if (peso && !w->v[i].cartella) *peso += w->v[i].peso; } return n; }
 
 // ---------------------------------------------------------------- comandi
@@ -160,6 +184,7 @@ void vista_comando(Vista *w, int k) {
     case V_RIPRISTINA: { char **v = percorsi(w, &n); lancia(w, RIPRISTINA, v, n, NULL); libera(v, n); break; }
     case V_SVUOTA: in_attesa = w; dialogo_apri(f, "Svuotare il cestino?", "Tutto quello che c'è dentro sparirà per sempre.", NULL, "Svuota", "Annulla", NULL, 1, conferma_svuota); break;
     case V_AGGIORNA: vista_rileggi(w); break;
+    case V_RIORDINA: { char p[600]; unlink(nx_config("scrivania", p, sizeof p)); w->griglia_nuova = true; break; }
     case V_ASPETTO: nx_nexus("impostazioni", NULL); break;
     case V_PROPRIETA: if (primo >= 0) { Elem *q = &w->v[primo]; char a[40], b[60], t[500]; peso_umano(q->peso, a, sizeof a); strftime(b, sizeof b, "%d/%m/%Y alle %H:%M", localtime(&q->quando)); snprintf(t, sizeof t, "%s\nModificato il %s\nSi trova in %.300s", q->cartella ? "Cartella" : a, b, w->dir); dialogo_apri(f, q->nome, t, NULL, "Va bene", NULL, NULL, 0, NULL); } break;
   }
@@ -178,14 +203,14 @@ static void menu_vista(Vista *w, int su) {
   } else {
     v[n++] = (Voce){"Nuova cartella", "cartella", NULL, V_NUOVA_CARTELLA, 0, 0}; v[n++] = (Voce){"Nuovo documento di testo", "foglio", NULL, V_NUOVO_TESTO, 0, 0}; v[n++] = (Voce){0};
     v[n++] = (Voce){"Incolla", "incolla", "Ctrl+V", V_INCOLLA, !inc, 0}; v[n++] = (Voce){"Aggiorna", "ricarica", "F5", V_AGGIORNA, 0, 0};
-    if (w->modo == SCRIVANIA) { v[n++] = (Voce){0}; v[n++] = (Voce){"Personalizza", "impostazioni", NULL, V_ASPETTO, 0, 0}; }
+    if (w->modo == SCRIVANIA) { v[n++] = (Voce){"Riordina le icone", "griglia", NULL, V_RIORDINA, 0, 0}; v[n++] = (Voce){0}; v[n++] = (Voce){"Personalizza", "impostazioni", NULL, V_ASPETTO, 0, 0}; }
   }
   menu_apri(w->f, w->f->mx, w->f->my, v, n, scelto_menu);
 }
 static void fine_rinomina(Vista *w, bool tieni) {
   int i = w->rinomina; if (i < 0) return; w->rinomina = -1; if (w->f->fuoco == &w->nome) w->f->fuoco = NULL; w->f->sporca = true; if (!tieni) return;
   char nuovo[1024]; snprintf(nuovo, sizeof nuovo, "%s", w->nome.t); size_t l = strlen(nuovo); while (l && nuovo[l - 1] == ' ') nuovo[--l] = 0; const char *e = rinomina(w->dir, w->v[i].nome, nuovo);
-  if (e) avvisa(w->f, "%s", e); else { snprintf(w->v[i].nome, sizeof w->v[i].nome, "%.255s", nuovo); vista_rileggi(w); }
+  if (e) avvisa(w->f, "%s", e); else { snprintf(w->v[i].nome, sizeof w->v[i].nome, "%.255s", nuovo); if (w->modo == SCRIVANIA) caselle_salva(w); vista_rileggi(w); }
 }
 
 // ---------------------------------------------------------------- disegno e mouse
@@ -194,7 +219,7 @@ static Rett posto(Vista *w, int k) {
   Rett z = w->zona;
   if (w->modo == ELENCO) return (Rett){z.x + 8, z.y + 30 + k * 36 - w->s.y, z.l - 22, 36};
   double l = w->modo == SCRIVANIA ? 100 : 112, a = w->modo == SCRIVANIA ? 100 : 116;
-  if (w->modo == SCRIVANIA) { int r = fmax(1, floor((z.a - 16) / a)); return (Rett){z.x + 10 + k / r * l, z.y + 10 + k % r * a, l - 6, a - 6}; }
+  if (w->modo == SCRIVANIA) { Elem *e = &w->v[w->mostra[k]]; return (Rett){z.x + 10 + e->gx * l, z.y + 10 + e->gy * a, l - 6, a - 6}; }
   int c = fmax(1, floor((z.l - 24) / l)); double q = floor((z.l - 24) / c); return (Rett){z.x + 10 + k % c * q, z.y + 8 + k / c * a - w->s.y, q - 6, a - 6};
 }
 static int per_riga(Vista *w) { return w->modo == ELENCO ? 1 : w->modo == SCRIVANIA ? (int)fmax(1, floor((w->zona.a - 16) / 100)) : (int)fmax(1, floor((w->zona.l - 24) / 112)); }
@@ -220,11 +245,22 @@ static void mouse_e_tasti(Vista *w) {
       if (f->giu && f->doppio && !ct && !sh) { apri_elem(w, i); f->doppio = false; f->giu = false; return; }
       if (sh && w->ancora >= 0 && f->giu) { int a = 0, b = su; for (int k = 0; k < w->n_mostra; k++) if (w->mostra[k] == w->ancora) a = k; if (a > b) { int t = a; a = b; b = t; } for (int k = 0; k < w->n_mostra; k++) w->v[w->mostra[k]].scelto = k >= a && k <= b; }
       else if (ct && f->giu) { w->v[i].scelto = !w->v[i].scelto; w->ancora = i; }
-      else { if (!w->v[i].scelto) { for (int k = 0; k < w->n; k++) w->v[k].scelto = false; w->v[i].scelto = true; } else if (f->giu && vista_scelti(w, NULL) > 1) { for (int k = 0; k < w->n; k++) w->v[k].scelto = k == i; } w->ancora = i; }
+      else { if (!w->v[i].scelto) { for (int k = 0; k < w->n; k++) w->v[k].scelto = false; w->v[i].scelto = true; } w->ancora = i; if (f->giu) { w->tira = i; w->tirando = false; w->tx = f->mx; w->ty = f->my; } }
       w->fuoco = i;
     } else { if (!ct && !sh) for (int k = 0; k < w->n; k++) w->v[k].scelto = false; if (f->giu) { w->lazo = true; w->lx = f->mx; w->ly = f->my + w->s.y; } }
     if (f->giu_destro) menu_vista(w, i);
     f->sporca = true;
+  }
+  if (w->tira >= 0) {   // si sta trascinando un'icona (o quelle scelte)
+    if (!w->tirando && f->premuto && hypot(f->mx - w->tx, f->my - w->ty) > 7 && !w->cestino) w->tirando = true;
+    if (w->tirando) { w->sopra_a = su >= 0 && w->v[w->mostra[su]].cartella && !w->v[w->mostra[su]].scelto && w->v[w->mostra[su]].speciale != SP_PC ? w->mostra[su] : -1; f->sporca = true; }
+    if (f->su || !f->premuto) {
+      int t = w->tira; w->tira = -1; bool mossa = w->tirando; w->tirando = false; f->sporca = true;
+      if (!mossa) { if (vista_scelti(w, NULL) > 1 && !ct && !sh) for (int k = 0; k < w->n; k++) w->v[k].scelto = k == t; }
+      else if (w->sopra_a >= 0) { Elem *e = &w->v[w->sopra_a]; if (e->speciale == SP_CESTINO) vista_comando(w, V_CESTINA); else { int n; char **v = percorsi(w, &n), p[PATH_MAX]; snprintf(p, sizeof p, "%s/%s", w->dir, e->nome); if (n) avvisa(f, n == 1 ? "Spostato in %.80s" : "Spostati in %.80s", e->nome); lancia(w, SPOSTA, v, n, p); libera(v, n); } }
+      else if (w->modo == SCRIVANIA && in) caselle_sposta(w, (int)round((f->mx - w->tx) / CASELLA), (int)round((f->my - w->ty) / CASELLA));
+      w->sopra_a = -1; return;
+    }
   }
   if (w->lazo) {   // il riquadro per scegliere trascinando
     double x0 = fmin(w->lx, f->mx), x1 = fmax(w->lx, f->mx), y0 = fmin(w->ly - w->s.y, f->my), y1 = fmax(w->ly - w->s.y, f->my);
@@ -240,13 +276,15 @@ static void mouse_e_tasti(Vista *w) {
   else if (w->n_mostra) {
     int d = 0, r = per_riga(w); KeySym t = f->tasto; if (t == XK_Left) d = w->modo == SCRIVANIA ? -r : w->modo == ELENCO ? 0 : -1; else if (t == XK_Right) d = w->modo == SCRIVANIA ? r : w->modo == ELENCO ? 0 : 1; else if (t == XK_Up) d = w->modo == SCRIVANIA ? -1 : -r; else if (t == XK_Down) d = w->modo == SCRIVANIA ? 1 : r;
     int ora = -1; for (int k = 0; k < w->n_mostra; k++) if (w->mostra[k] == w->fuoco) ora = k;
+    if (d && ora >= 0 && w->modo == SCRIVANIA) {   // con le icone sparse si va alla piu' vicina in quella direzione
+      Elem *e = &w->v[w->fuoco]; int ax = t == XK_Left ? -1 : t == XK_Right ? 1 : 0, ay = t == XK_Up ? -1 : t == XK_Down ? 1 : 0, meglio = 1 << 30, q = ora; for (int k = 0; k < w->n_mostra; k++) { Elem *o = &w->v[w->mostra[k]]; int dx = o->gx - e->gx, dy = o->gy - e->gy, av = dx * ax + dy * ay, lato = abs(dx * ay) + abs(dy * ax); if (av > 0 && av + lato * 3 < meglio) { meglio = av + lato * 3; q = k; } } d = q - ora; if (!d) { f->tasto = 0; return; } }
     int vai = -1; if (d) vai = ora < 0 ? 0 : ora + d; else if (t == XK_Home) vai = 0; else if (t == XK_End) vai = w->n_mostra - 1;
     else if (!(f->mod & (ControlMask | Mod1Mask)) && (unsigned char)f->testo[0] > 32) for (int k = 1; k <= w->n_mostra && vai < 0; k++) { int q = (fmax(ora, 0) + k); q %= w->n_mostra; if (!strncasecmp(w->v[w->mostra[q]].nome, f->testo, strlen(f->testo))) vai = q; }   // scrivere una lettera salta al nome
     if (vai >= 0 && vai < w->n_mostra) { for (int k = 0; k < w->n; k++) w->v[k].scelto = false; w->fuoco = w->ancora = w->mostra[vai]; w->v[w->fuoco].scelto = true; Rett q = posto(w, vai); if (q.y < w->zona.y + 4) w->s.y -= w->zona.y + 8 - q.y; if (q.y + q.a > w->zona.y + w->zona.a) w->s.y += q.y + q.a - w->zona.y - w->zona.a + 8; f->tasto = 0; f->sporca = true; }
   }
 }
 void vista_giro(Vista *w, Rett z) {
-  Fin *f = w->f; w->zona = z; if (w->modo != SCRIVANIA) scorrevole(f, z, &w->s, alto_tutto(w));
+  Fin *f = w->f; if (w->modo == SCRIVANIA && (w->griglia_nuova || w->zona.l != z.l || w->zona.a != z.a)) { w->zona = z; caselle_sistema(w); } w->zona = z; if (w->modo != SCRIVANIA) scorrevole(f, z, &w->s, alto_tutto(w));
   if (f->prova) {
     if (w->rinomina >= 0) for (int k = 0; k < w->n_mostra; k++) if (w->mostra[k] == w->rinomina) { Rett r = posto(w, k); if (f->fuoco == &w->nome && (premuto(f, XK_Return, 0) || premuto(f, XK_KP_Enter, 0))) { fine_rinomina(w, true); return; } if (f->fuoco == &w->nome && premuto(f, XK_Escape, 0)) { fine_rinomina(w, false); return; } Rett q = w->modo == ELENCO ? (Rett){r.x + 38, r.y + 3, fmin(320, r.l - 50), 30} : (Rett){fmax(w->zona.x + 5, r.x - 14), r.y + r.a - 34, r.l + 28, 30}; bool in = dentro(q, f->mx, f->my); campo(f, q, &w->nome, "", NULL); if (in && (f->giu || f->premuto)) return; }
     mouse_e_tasti(w); if (f->dentro && dentro(z, f->mx, f->my)) for (int k = 0; k < w->n_mostra; k++) if (sopra(f, posto(w, k))) break;
@@ -255,19 +293,23 @@ void vista_giro(Vista *w, Rett z) {
   taglia(f, z);
   if (w->errore || (!w->n_mostra && w->modo != SCRIVANIA)) { const char *t = w->errore ? w->errore : w->filtro[0] ? "Nessun elemento con questo nome" : w->cestino ? "Il cestino è vuoto" : "Questa cartella è vuota"; icona(f, w->cestino ? "cestino" : "cartella", z.x + z.l / 2 - 18, z.y + z.a / 2 - 50, 36, velo(T.tenue, 0.5)); scrivi_in(f, MEDIO, 14.5, (Rett){z.x + 20, z.y + z.a / 2 - 4, z.l - 40, 24}, CENTRO, T.tenue, t); }
   double cq = z.x + z.l - 300; bool largo_ = z.l > 520;
-  if (w->modo == ELENCO && w->n_mostra) { riemp(f, (Rett){z.x, z.y, z.l, 30}, 0, T.sfondo); }
+    if (w->tirando && w->modo == SCRIVANIA) {   // la griglia si vede solo mentre si sposta un'icona
+    int c = colonne(w), q = righe(w); for (int x = 0; x < c; x++) for (int y = 0; y < q; y++) contorno(f, (Rett){z.x + 10 + x * CASELLA, z.y + 10 + y * CASELLA, CASELLA - 6, CASELLA - 6}, 9, velo(T.testo, 0.07), 1);
+    Elem *e = &w->v[w->tira]; int gx = (int)fmax(0, fmin(c - 1, e->gx + round((f->mx - w->tx) / CASELLA))), gy = (int)fmax(0, fmin(q - 1, e->gy + round((f->my - w->ty) / CASELLA))); if (w->sopra_a < 0) { Rett r = {z.x + 10 + gx * CASELLA, z.y + 10 + gy * CASELLA, CASELLA - 6, CASELLA - 6}; riemp(f, r, 9, velo(T.testo, 0.1)); contorno(f, r, 9, velo(T.testo, 0.5), 1); }
+  }
   for (int k = 0; k < w->n_mostra; k++) {
     Rett r = posto(w, k); if (r.y + r.a < z.y || r.y > z.y + z.a) continue;
     Elem *e = &w->v[w->mostra[k]]; bool s = sopra(f, r), sc = w->modo == SCRIVANIA; Colore ct = sc && !T.chiaro ? esa(0xf6f3ec) : T.testo;
-    if (e->scelto) { riemp(f, r, 9, velo(T.scelto, sc ? 0.75 : 1)); contorno(f, r, 9, velo(T.testo, 0.16), 1); } else if (s) riemp(f, r, 9, velo(T.testo, 0.07));
+    if (w->tirando && w->mostra[k] == w->sopra_a) { riemp(f, r, 9, velo(T.testo, 0.2)); contorno(f, r, 9, T.testo, 1.5); } else if (e->scelto) { riemp(f, r, 9, velo(sc && !T.chiaro ? esa(0xffffff) : T.testo, 0.14)); contorno(f, r, 9, velo(sc && !T.chiaro ? esa(0xffffff) : T.testo, 0.2), 1); } else if (s) riemp(f, r, 9, velo(T.testo, 0.07));
     if (w->modo == ELENCO) {
       icona_elem(f, w->dir, e, r.x + 8, r.y + 6, 24); if (w->rinomina != w->mostra[k]) scrivi_in(f, SANS, 13.5, (Rett){r.x + 42, r.y, (largo_ ? cq : r.x + r.l) - r.x - 50, 36}, SINISTRA, T.testo, e->nome);
       if (largo_) { char b[60]; struct tm *t = localtime(&e->quando); strftime(b, sizeof b, "%d/%m/%Y  %H:%M", t); scrivi_in(f, SANS, 12.5, (Rett){cq, r.y, 140, 36}, SINISTRA, T.tenue, b); if (!e->cartella) { peso_umano(e->peso, b, sizeof b); scrivi_in(f, SANS, 12.5, (Rett){cq + 150, r.y, 116, 36}, DESTRA, T.tenue, b); } }
     } else { double q = sc ? 48 : 56; icona_elem(f, w->dir, e, round(r.x + (r.l - q) / 2), r.y + 6, q); if (w->rinomina != w->mostra[k]) nome_sotto(f, (Rett){r.x, r.y + q + 8, r.l, 34}, e->nome, ct, sc && !T.chiaro); }
   }
-  if (w->modo == ELENCO && w->n_mostra) { riemp(f, (Rett){z.x, z.y, z.l, 28}, 0, T.sfondo); scrivi_in(f, MEDIO, 12, (Rett){z.x + 50, z.y, 200, 28}, SINISTRA, T.tenue, "Nome"); if (largo_) { scrivi_in(f, MEDIO, 12, (Rett){cq, z.y, 140, 28}, SINISTRA, T.tenue, "Modificato"); scrivi_in(f, MEDIO, 12, (Rett){cq + 150, z.y, 116, 28}, DESTRA, T.tenue, "Peso"); } }
+  if (w->modo == ELENCO && w->n_mostra) { fondo(f, (Rett){z.x, z.y, z.l, 28}, FONDO); scrivi_in(f, MEDIO, 12, (Rett){z.x + 50, z.y, 200, 28}, SINISTRA, T.tenue, "Nome"); if (largo_) { scrivi_in(f, MEDIO, 12, (Rett){cq, z.y, 140, 28}, SINISTRA, T.tenue, "Modificato"); scrivi_in(f, MEDIO, 12, (Rett){cq + 150, z.y, 116, 28}, DESTRA, T.tenue, "Peso"); } }
   if (w->rinomina >= 0) for (int k = 0; k < w->n_mostra; k++) if (w->mostra[k] == w->rinomina) { Rett r = posto(w, k); campo(f, w->modo == ELENCO ? (Rett){r.x + 38, r.y + 3, fmin(320, r.l - 50), 30} : (Rett){fmax(w->zona.x + 5, r.x - 14), r.y + r.a - 34, r.l + 28, 30}, &w->nome, "", NULL); }
-  if (w->lazo) { Rett r = {fmin(w->lx, f->mx), fmin(w->ly - w->s.y, f->my), fabs(f->mx - w->lx), fabs(f->my - w->ly + w->s.y)}; riemp(f, r, 3, velo(T.iri[2], 0.14)); contorno(f, r, 3, velo(T.iri[2], 0.6), 1); }
+  if (w->tirando) { cairo_push_group(f->c); int q = 0; double ox = 0, oy = 0; for (int k = 0; k < w->n_mostra; k++) if (w->mostra[k] == w->tira) { Rett r = posto(w, k); ox = f->mx - w->tx + r.x; oy = f->my - w->ty + r.y; double m = w->modo == ELENCO ? 24 : w->modo == SCRIVANIA ? 48 : 56; icona_elem(f, w->dir, &w->v[w->tira], w->modo == ELENCO ? f->mx + 8 : round(ox + (r.l - m) / 2), w->modo == ELENCO ? f->my + 4 : oy + 6, m); if (w->modo == ELENCO) { ox = f->mx - 20; oy = f->my - 8; } } q = vista_scelti(w, NULL); if (q > 1) { char b[8]; snprintf(b, sizeof b, "%d", q); Rett r = {f->mx + 10, f->my + 14, 26, 22}; riemp(f, r, 9, T.tasto); scrivi_in(f, FORTE, 12.5, r, CENTRO, T.tasto_testo, b); } cairo_pop_group_to_source(f->c); cairo_paint_with_alpha(f->c, 0.75); }
+  if (w->lazo) { Rett r = {fmin(w->lx, f->mx), fmin(w->ly - w->s.y, f->my), fabs(f->mx - w->lx), fabs(f->my - w->ly + w->s.y)}; riemp(f, r, 3, velo(T.testo, 0.1)); contorno(f, r, 3, velo(T.testo, 0.45), 1); }
   ritaglio_fine(f);
   if (w->lavora) { Rett r = {z.x + z.l / 2 - 90, z.y + z.a - 50, 180, 34}; riemp(f, r, 17, T.superficie2); contorno(f, r, 17, T.bordo, 1); scrivi_in(f, MEDIO, 13, r, CENTRO, T.testo, "Un momento…"); }
 }

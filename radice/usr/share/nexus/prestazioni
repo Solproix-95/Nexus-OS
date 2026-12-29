@@ -1,0 +1,18 @@
+#!/bin/sh
+# Cambia la modalita' delle prestazioni: risparmio, bilanciata, massime, prossima (quella dopo) o ricorda (quella dell'ultima volta).
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+S=/run/nexus/prestazioni; ora=$(cat $S 2>/dev/null); m=$1
+[ "$m" = ricorda ] && m=$(cat /home/.prestazioni 2>/dev/null)
+[ "$m" = prossima ] && case $ora in risparmio) m=bilanciata;; bilanciata) m=massime;; *) m=risparmio;; esac
+case $m in risparmio|bilanciata|massime) ;; *) m=bilanciata;; esac
+for p in /sys/devices/system/cpu/cpufreq/policy*; do
+  [ -e $p/scaling_governor ] || continue; alto=$(cat $p/cpuinfo_max_freq); basso=$(cat $p/cpuinfo_min_freq); g=$(cat $p/scaling_available_governors)
+  metti() { for x in "$@"; do case " $g " in *" $x "*) echo $x >$p/scaling_governor; return;; esac; done; }
+  case $m in
+    massime) echo $alto >$p/scaling_max_freq; metti performance;;
+    bilanciata) echo $alto >$p/scaling_max_freq; metti schedutil ondemand powersave;;
+    risparmio) metti schedutil ondemand powersave; f=$((alto * 6 / 10)); [ $f -lt $basso ] && f=$basso; echo $f >$p/scaling_max_freq;;
+  esac
+done 2>/dev/null
+P=/sys/firmware/acpi/platform_profile; if [ -w $P ]; then case $m in massime) v="performance balanced";; bilanciata) v=balanced;; *) v="low-power quiet cool balanced";; esac; for x in $v; do grep -qw $x ${P}_choices && { echo $x >$P; break; }; done; fi 2>/dev/null
+echo $m >$S.n; chmod 644 $S.n; mv $S.n $S; echo $m >/home/.prestazioni

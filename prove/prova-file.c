@@ -15,7 +15,7 @@ static void ok(bool v, const char *t) { printf("%s  %s\n", v ? "OK  " : "MALE", 
 static const char *fa(int tipo, const char *a, const char *dest) { char *v[] = {(char *)a}; return operazione_qui(tipo, v, 1, dest); }
 void nx_fd(int f, void (*c)(void *), void *d) { (void)f; (void)c; (void)d; }
 int main(void) {
-  strcpy(D, "/tmp/prova-XXXXXX"); if (!mkdtemp(D)) return 1; setenv("HOME", D, 1); char n[300]; mkdir(P("Scrivania"), 0755); mkdir(P("a"), 0755); mkdir(P("b"), 0755);
+  strcpy(D, "/tmp/prova-XXXXXX"); if (!mkdtemp(D)) return 1; setenv("HOME", D, 1); char n[300]; mkdir(P("Desktop"), 0755); mkdir(P("a"), 0755); mkdir(P("b"), 0755);
   ok(!crea(D, "Nuova", true, n, sizeof n) && !crea(D, "Nuova", true, n, sizeof n) && !strcmp(n, "Nuova (2)"), "una cartella con lo stesso nome diventa (2)");
   scrivi("a/uno.txt", "originale"); scrivi("b/uno.txt", "altro"); ok(rinomina(P("a"), "uno.txt", "x/y") != NULL, "un nome con la barra non passa"); scrivi("a/due.txt", "due");
   ok(rinomina(P("a"), "due.txt", "uno.txt") && vale("a/uno.txt", "originale") && vale("a/due.txt", "due"), "rinominare non copre un altro file");

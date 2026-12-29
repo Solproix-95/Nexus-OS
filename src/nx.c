@@ -88,15 +88,16 @@ char *nx_config(const char *nome, char *dove, size_t n) {
   snprintf(dove, n, "%s/%s", d, nome); return dove;
 }
 void tema_carica(void) {
-  char p[600], a[32] = "scuro", b[32] = "nexus"; FILE *f = fopen(nx_config("aspetto", p, sizeof p), "r");
-  if (f) { if (fscanf(f, "%31s %31s", a, b) < 1) snprintf(a, sizeof a, "scuro"); fclose(f); }
-  tema_colori(&T, !strcmp(a, "chiaro"), b);
+  char p[600], a[32] = "scuro", b[32] = "nexus", v[32] = "vetro"; FILE *f = fopen(nx_config("aspetto", p, sizeof p), "r");
+  if (f) { if (fscanf(f, "%31s %31s %31s", a, b, v) < 1) snprintf(a, sizeof a, "scuro"); fclose(f); }
+  tema_colori(&T, !strcmp(a, "chiaro"), b); T.vetro = strcmp(v, "pieno") != 0;
 }
+void tema_vetro(bool si) { T.vetro = si; tema_salva(T.chiaro, T.tonalita); }
 // Salva l'aspetto e avvisa tutti i programmi aperti (una proprieta' della finestra radice: chi la guarda ricarica i colori).
 void tema_salva(bool chiaro, const char *ton) {
   char p[600], q[610]; nx_config("aspetto", p, sizeof p); snprintf(q, sizeof q, "%s.nuovo", p);
   FILE *f = fopen(q, "w"); if (!f) return;
-  fprintf(f, "%s %s\n", chiaro ? "chiaro" : "scuro", ton); fflush(f); fsync(fileno(f)); fclose(f); rename(q, p);
+  fprintf(f, "%s %s %s\n", chiaro ? "chiaro" : "scuro", ton, T.vetro ? "vetro" : "pieno"); fflush(f); fsync(fileno(f)); fclose(f); rename(q, p);
   XChangeProperty(dpy, radice, A_ASPETTO, XA_STRING, 8, PropModeReplace, (unsigned char *)ton, strlen(ton)); XFlush(dpy);
 }
 
@@ -172,12 +173,16 @@ void percorso_tondo(cairo_t *c, Rett r, double k) {
   cairo_arc(c, r.x + r.l - k, r.y + k, k, -M_PI / 2, 0); cairo_arc(c, r.x + r.l - k, r.y + r.a - k, k, 0, M_PI / 2);
   cairo_arc(c, r.x + k, r.y + r.a - k, k, M_PI / 2, M_PI); cairo_arc(c, r.x + k, r.y + k, k, M_PI, 1.5 * M_PI); cairo_close_path(c);
 }
+// Quanto e' tondo un angolo: lo stile e' squadrato (0.2.0), quindi dei raggi scritti nel codice si tiene un terzo. Restano tondi solo pallini e barrette.
+static double angolo(Rett r, double k) { return fmin(r.l, r.a) <= 10 ? k : fmin(6, round(k * 0.36)); }
 void riemp(Fin *f, Rett r, double k, Colore c) {
   if (f->prova) return;
+  k = angolo(r, k);
   cairo_set_source_rgba(f->c, c.r, c.g, c.b, c.a); percorso_tondo(f->c, r, k); cairo_fill(f->c);
 }
 void contorno(Fin *f, Rett r, double k, Colore c, double s) {
   if (f->prova) return;
+  k = angolo(r, k);
   cairo_set_source_rgba(f->c, c.r, c.g, c.b, c.a); cairo_set_line_width(f->c, s);
   percorso_tondo(f->c, (Rett){r.x + s / 2, r.y + s / 2, r.l - s, r.a - s}, k - s / 2); cairo_stroke(f->c);
 }
@@ -186,10 +191,12 @@ static cairo_pattern_t *arcobaleno(double x0, double y0, double x1, double y1, c
   for (int i = 0; i < 3; i++) cairo_pattern_add_color_stop_rgb(p, i / 2.0, t->iri[i].r, t->iri[i].g, t->iri[i].b);
   return p;
 }
-void iride(Fin *f, Rett r, double k, double s) {
+void prescelto(Fin *f, Rett r, double k) { riemp(f, r, k, T.chiaro ? velo(esa(0xffffff), 0.75) : velo(T.testo, 0.13)); contorno(f, r, k, velo(T.testo, T.chiaro ? 0.12 : 0.15), 1); }
+void evidenzia(Fin *f, Rett r, double k) { contorno(f, r, k, T.testo, 2); }
+// Il colore del vetro (come --vetro del sito: scuro al 72%): si mette al posto di quello che c'e', non sopra, cosi' due strati non si sommano.
+void fondo(Fin *f, Rett r, int q) {
   if (f->prova) return;
-  cairo_pattern_t *p = arcobaleno(r.x, r.y, r.x + r.l, r.y, &T); cairo_set_source(f->c, p); cairo_pattern_destroy(p);
-  cairo_set_line_width(f->c, s); percorso_tondo(f->c, (Rett){r.x + s / 2, r.y + s / 2, r.l - s, r.a - s}, k - s / 2); cairo_stroke(f->c);
+  static const double alfa[] = {0.60, 0.76, 0.60}; Colore c = q == FONDO ? T.sfondo : T.laterale; double a = f->argb && T.vetro ? alfa[q] + (T.chiaro ? 0.06 : 0) : 1; cairo_save(f->c); cairo_set_operator(f->c, CAIRO_OPERATOR_SOURCE); cairo_set_source_rgba(f->c, c.r, c.g, c.b, a); cairo_rectangle(f->c, r.x, r.y, r.l, r.a); cairo_fill(f->c); cairo_restore(f->c);
 }
 void taglia(Fin *f, Rett r) { if (f->prova) return; cairo_save(f->c); cairo_rectangle(f->c, r.x, r.y, r.l, r.a); cairo_clip(f->c); }
 void ritaglio_fine(Fin *f) { if (!f->prova) cairo_restore(f->c); }
@@ -281,10 +288,10 @@ bool tasto_spento(Fin *f, Rett r, const char *ico, const char *testo, int stile,
   bool s = !spento && sopra(f, r), giu = s && f->premuto;
   if (!f->prova) {
     Colore t = T.tenue; double k = 8;
-    if (stile == PIENO) { riemp(f, r, k, s ? mescola(T.tasto, T.iri[1], giu ? 0.75 : 0.88) : T.tasto); t = T.tasto_testo; }
+    if (stile == PIENO) { riemp(f, r, k, s ? mescola(T.tasto, T.tenue, giu ? 0.75 : 0.9) : T.tasto); t = T.tasto_testo; }
     else if (stile == ROSSO) { riemp(f, r, k, velo(T.errore, s ? 1 : 0.9)); t = T.sfondo; }
-    else if (stile == ACCESO) { riemp(f, r, k, T.scelto); contorno(f, r, k, velo(T.testo, 0.14), 1); t = T.testo; }
-    else { if (stile == CONTORNO) { riemp(f, r, k, T.superficie); contorno(f, r, k, s ? mescola(T.tenue, T.bordo, 0.45) : T.bordo, 1); t = T.testo; }
+    else if (stile == ACCESO) { prescelto(f, r, k); t = T.testo; }
+    else { if (stile == CONTORNO) { riemp(f, r, k, velo(T.testo, 0.05)); contorno(f, r, k, velo(T.testo, s ? 0.26 : 0.13), 1); t = T.testo; }
       if (s) { riemp(f, r, k, velo(T.testo, giu ? 0.11 : 0.07)); t = T.testo; } }
     if (spento) t = velo(t, 0.4);
     double li = ico ? 17 : 0, lt = testo ? largo(stile == PIENO || stile == ROSSO ? FORTE : MEDIO, 13.5, testo, -1) : 0, sp = ico && testo ? 8 : 0, x = r.x + (r.l - li - lt - sp) / 2;
@@ -331,8 +338,8 @@ bool campo(Fin *f, Rett r, Campo *c, const char *segna, const char *ico) {
     double w = largo(SANS, 14, c->t, c->cur); if (w - c->scorri > lar) c->scorri = w - lar; if (w < c->scorri) c->scorri = w;
     return cambia;
   }
-  riemp(f, r, 9, T.superficie); if (fuoco) contorno(f, (Rett){r.x - 2.5, r.y - 2.5, r.l + 5, r.a + 5}, 11, velo(T.testo, 0.08), 3);
-  contorno(f, r, 9, fuoco ? mescola(T.testo, T.bordo, 0.38) : T.bordo, 1);
+  riemp(f, r, 9, velo(T.chiaro ? esa(0xffffff) : esa(0x000000), T.chiaro ? 0.5 : 0.28)); if (fuoco) contorno(f, (Rett){r.x - 2.5, r.y - 2.5, r.l + 5, r.a + 5}, 11, velo(T.testo, 0.08), 3);
+  contorno(f, r, 9, velo(T.testo, fuoco ? 0.45 : 0.13), 1);
   if (ico) icona(f, ico, r.x + 12, r.y + (r.a - 15) / 2, 15, T.tenue);
   taglia(f, (Rett){x0 - 1, r.y, lar + 3, r.a});
   double base = round(r.y + r.a / 2 + 5);
@@ -380,8 +387,8 @@ static void menu_giro(Fin *f) {
     if (f->tasto == XK_Return && f->menu.scelto >= 0) fatto = f->menu.v[f->menu.scelto].id;
     f->tasto = 0; f->testo[0] = 0;
   } else {
-    for (int i = 5; i > 0; i--) riemp(f, (Rett){x - i, y - i + 5, l + 2 * i, a + 2 * i}, 12 + i, velo(esa(0), T.chiaro ? 0.03 : 0.10));
-    riemp(f, r, 12, T.superficie2); contorno(f, r, 12, T.chiaro ? T.bordo : mescola(T.testo, T.bordo, 0.08), 1);
+    for (int i = 5; i > 0; i--) riemp(f, (Rett){x - i, y - i + 3, l + 2 * i, a + 2 * i}, 14 + i, velo(esa(0), T.chiaro ? 0.03 : 0.10));
+    riemp(f, r, 12, velo(T.superficie2, 0.93)); contorno(f, r, 12, velo(T.testo, 0.16), 1);
   }
   y += 5;
   for (int i = 0; i < f->menu.n; i++) {
@@ -436,11 +443,11 @@ void avvisa(Fin *f, const char *fmt, ...) { va_list a; va_start(a, fmt); vsnprin
 // Prepara la memoria dove si disegna e quella condivisa con lo schermo (XShm: niente copie sul filo).
 static void fin_memoria(Fin *f) {
   if (f->c) { cairo_destroy(f->c); cairo_surface_destroy(f->sup); XShmDetach(dpy, &f->shm); XSync(dpy, False); XDestroyImage(f->img); shmdt(f->shm.shmaddr); }
-  f->sup = cairo_image_surface_create(f->tipo == FLUTTUA ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24, f->l, f->a); f->c = cairo_create(f->sup);
+  f->sup = cairo_image_surface_create(f->argb ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24, f->l, f->a); f->c = cairo_create(f->sup);
   cairo_font_options_t *o = cairo_font_options_create(); cairo_font_options_set_antialias(o, CAIRO_ANTIALIAS_GRAY);
   cairo_font_options_set_hint_style(o, CAIRO_HINT_STYLE_NONE); cairo_font_options_set_hint_metrics(o, CAIRO_HINT_METRICS_OFF); cairo_set_font_options(f->c, o); cairo_font_options_destroy(o);
   XVisualInfo vi; Visual *v = DefaultVisual(dpy, schermo); int prof = DefaultDepth(dpy, schermo);
-  if (f->tipo == FLUTTUA && XMatchVisualInfo(dpy, schermo, 32, TrueColor, &vi)) { v = vi.visual; prof = 32; }
+  if (f->argb && XMatchVisualInfo(dpy, schermo, 32, TrueColor, &vi)) { v = vi.visual; prof = 32; }
   f->img = XShmCreateImage(dpy, v, prof, ZPixmap, NULL, &f->shm, f->l, f->a);
   f->shm.shmid = shmget(IPC_PRIVATE, f->img->bytes_per_line * f->a, IPC_CREAT | 0600); f->shm.shmaddr = f->img->data = shmat(f->shm.shmid, NULL, 0);
   f->shm.readOnly = False; XShmAttach(dpy, &f->shm); XSync(dpy, False); shmctl(f->shm.shmid, IPC_RMID, NULL);   // sparisce da sola quando il programma finisce
@@ -452,7 +459,8 @@ Fin *fin_nuova(const char *titolo, const char *classe, int l, int a, int tipo, v
   unsigned long m = CWBackPixmap | CWBorderPixel | CWColormap | CWBitGravity | CWEventMask; w.background_pixmap = None; w.border_pixel = 0; w.colormap = DefaultColormap(dpy, schermo); w.bit_gravity = NorthWestGravity;
   w.event_mask = ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask | ButtonPressMask | ButtonReleaseMask | PointerMotionMask | LeaveWindowMask | EnterWindowMask | FocusChangeMask;
   if (tipo != NORMALE) { w.override_redirect = True; m |= CWOverrideRedirect; }
-  if (tipo == FLUTTUA && XMatchVisualInfo(dpy, schermo, 32, TrueColor, &vi)) { v = vi.visual; prof = 32; w.colormap = XCreateColormap(dpy, radice, v, AllocNone); }
+  f->argb = (tipo == FLUTTUA || tipo == NORMALE || tipo == TITOLO_VETRO) && XMatchVisualInfo(dpy, schermo, 32, TrueColor, &vi);
+  if (f->argb) { v = vi.visual; prof = 32; w.colormap = XCreateColormap(dpy, radice, v, AllocNone); }
   f->x = XCreateWindow(dpy, radice, 0, 0, l, a, 0, prof, InputOutput, v, m, &w); f->gc = XCreateGC(dpy, f->x, 0, NULL);
   XClassHint ch = {(char *)classe, (char *)"Nexus"}; XSetClassHint(dpy, f->x, &ch); XSetWMProtocols(dpy, f->x, &A_CHIUDI, 1);
   XSizeHints sh = {.flags = PMinSize, .min_width = 360 < l ? 360 : l, .min_height = 240 < a ? 240 : a}; XSetWMNormalHints(dpy, f->x, &sh);
@@ -476,7 +484,7 @@ static void giro(Fin *f) {
   f->disegna(f);
   if (f->prova) return;
   f->in_sopra = true; if (f->dialogo.aperto) dialogo_giro(f); if (f->menu.aperto) menu_giro(f); f->in_sopra = false;
-  if (f->avviso[0]) { double w = fmin(f->l - 24, largo(SANS, 13.5, f->avviso, -1) + 36); Rett r = {round((f->l - w) / 2), f->a - 58, w, 38}; riemp(f, r, 19, T.tasto); scrivi_in(f, MEDIO, 13.5, (Rett){r.x + 16, r.y, w - 32, 38}, CENTRO, T.tasto_testo, f->avviso); }
+  if (f->avviso[0]) { double w = fmin(f->l - 24, largo(SANS, 13.5, f->avviso, -1) + 36); Rett r = {round((f->l - w) / 2), f->a - 58 - f->margine, w, 38}; riemp(f, r, 19, T.tasto); scrivi_in(f, MEDIO, 13.5, (Rett){r.x + 16, r.y, w - 32, 38}, CENTRO, T.tasto_testo, f->avviso); }
 }
 // Mostra solo il pezzo che e' cambiato davvero: si confronta con quello gia' sullo schermo. E' il risparmio piu' grande su un PC lento.
 static void fin_presenta(Fin *f) {
@@ -495,7 +503,7 @@ static void fin_presenta(Fin *f) {
 }
 void fin_disegna_ora(Fin *f) {
   f->sporca = false; f->prova = false;
-  if (f->tipo == FLUTTUA) { cairo_set_operator(f->c, CAIRO_OPERATOR_CLEAR); cairo_paint(f->c); cairo_set_operator(f->c, CAIRO_OPERATOR_OVER); }
+  if (f->argb) { cairo_set_operator(f->c, CAIRO_OPERATOR_CLEAR); cairo_paint(f->c); cairo_set_operator(f->c, CAIRO_OPERATOR_OVER); }
   giro(f); fin_presenta(f);
 }
 
@@ -517,6 +525,10 @@ Cursor nx_cursore(int tipo) {
 // ---------------------------------------------------------------- programmi e appunti
 void nx_esegui(const char *const *arg) { pid_t p = fork(); if (p == 0) { if (fork() == 0) { setsid(); for (int i = 3; i < 256; i++) close(i); signal(SIGPIPE, SIG_DFL); execvp(arg[0], (char *const *)arg); _exit(127); } _exit(0); } if (p > 0) waitpid(p, NULL, 0); }
 void nx_nexus(const char *prog, const char *file) { char io[512]; ssize_t n = readlink("/proc/self/exe", io, sizeof io - 1); if (n < 0) return; io[n] = 0; const char *a[] = {io, prog, file, NULL}; nx_esegui(a); }
+bool nx_firefox(const char *ind) {
+  static int va = -1; if (va < 0) { char r[4096]; FILE *g = fopen("/proc/cpuinfo", "r"); va = 0; while (g && fgets(r, sizeof r, g)) if (!strncmp(r, "flags", 5)) { va = strstr(r, " sse2") != NULL; break; } if (g) fclose(g); }
+  if (!va || access("/usr/share/nexus/firefox", X_OK)) return false; const char *a[] = {"/usr/share/nexus/firefox", ind, NULL}; nx_esegui(a); return true;
+}
 int nx_installato(char parte[40], char vecchia[40], char nuova[40]) {
   char a[120] = "", b[80] = ""; FILE *g = fopen("/run/nexus/dischi-nexus", "r"); if (g) { if (!fgets(a, sizeof a, g)) a[0] = 0; fclose(g); } if ((g = fopen("/run/nexus/mezzo/nexus/versione", "r"))) { if (!fgets(b, sizeof b, g)) b[0] = 0; fclose(g); }
   char *v = strchr(a, '|'); if (!v || !b[0]) return 0; *v++ = 0; v[strcspn(v, "\n")] = 0; b[strcspn(b, "\n")] = 0; const char *da = strchr(v, '-'), *db = strchr(b, '-'); if (!da || !db) return 0;   // versione-dataora: conta la data
