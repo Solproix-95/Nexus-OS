@@ -15,7 +15,8 @@ menu Start, gestione file, editor di testo, impostazioni. Sotto c'è Linux 6.18 
 
 ## Provarlo
 - **VirtualBox:** nuova macchina, tipo Linux, "Other Linux (32-bit)", 1024 MB di RAM, un disco nuovo da 4 GB o più; nel lettore CD si mette `nexus-os.iso`.
-  Per tenere i file: Impostazioni → Installa, poi si toglie la ISO e si riavvia.
+  Per tenere i file: Impostazioni → Installa e aggiorna, poi si toglie la ISO e si riavvia.
+- **Aggiornare un PC dove c'è già:** si avvia dalla chiavetta (o CD) nuova e si preme "Aggiorna": i file restano. "Installa qui" invece cancella tutto il disco.
 - **Chiavetta:** si scrive la ISO con Rufus (scegliendo "Immagine DD") o balenaEtcher. Cancella la chiavetta. Lo spazio che avanza diventa il posto dei file.
 - Serve un avvio in modalità BIOS ("Legacy"), come sui PC di quegli anni: solo UEFI non va ancora.
 - Se lo schermo resta nero, nel menu di avvio c'è "Schermo nero? Prova questa".

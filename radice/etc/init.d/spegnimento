@@ -2,6 +2,6 @@
 # Prima di spegnere: si salva tutto sul disco e si staccano i dischi per bene.
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin TZ=CET-1CEST,M3.5.0,M10.5.0/3
 killall -TERM Xorg nexus 2>/dev/null; sleep 1; sync
-hwclock -w -l 2>/dev/null
+hwclock -w -l 2>/dev/null; date +%s >/home/.ora
 for m in $(awk '$2 ~ "^/media/"{print $2}' /proc/mounts); do umount $m; done
-umount /home; umount /run/nexus/dati 2>/dev/null; mount -o remount,ro /run/nexus/mezzo 2>/dev/null; swapoff -a; sync
+umount /home; umount /run/nexus/dati 2>/dev/null; losetup -d "/dev/$(cat /run/nexus/disco-dati 2>/dev/null)" 2>/dev/null; mount -o remount,ro /run/nexus/mezzo 2>/dev/null; swapoff -a; sync

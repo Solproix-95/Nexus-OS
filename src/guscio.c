@@ -32,7 +32,7 @@ static Strato strati[200]; static int n_strati; static bool ordine_nuovo = true;
 static Picture tela, schermata; static XserverRegion guasto; static bool c_e_guasto; static Atom A[16];
 enum { a_prot, a_chiudi, a_nome, a_utf8, a_attiva, a_lista, a_supp, a_wmsupp, a_stato, a_tipo, a_dialogo, a_fuoco };
 static struct { int tipo; Cli *c; int mx, my, x, y, l, a, lato; bool mosso; int aggancio; } tira;   // cosa sto trascinando: 1 sposta, 2 ridimensiona
-static Campo cerca; static char uscita; static double uscita_fine; static bool solo_super, temporanea;
+static Campo cerca; static char uscita; static double uscita_fine; static bool solo_super; static int cartello, cartello_chiuso;
 static const struct { const char *app, *nome; } APP[] = {{"esplora", "Gestione file"}, {"blocco", "Editor di testo"}, {"impostazioni", "Impostazioni"}};
 #define N_APP 3
 
@@ -242,15 +242,20 @@ static void disegna_start(Fin *f) {
 
 // ---------------------------------------------------------------- scrivania
 static void rifai_carta(void) { sfondo_leggi(scelta, sizeof scelta); if (carta) cairo_surface_destroy(carta); carta = cairo_image_surface_create(CAIRO_FORMAT_RGB24, SL, SA); cairo_t *c = cairo_create(carta); sfondo_disegna(c, SL, SA, scelta); cairo_destroy(c); scriv->sporca = true; }
+static void quale_cartello(void) {
+  char a[40], b[40], c[40], m[24]; leggi_num("/run/nexus/memoria", m, sizeof m); int k = 0; if (nx_installato(a, b, c) == 1 && !(cartello_chiuso & 2)) k = 1; else if (!strcmp(m, "temporanea") && !(cartello_chiuso & 4)) k = 2; else if (!access("/run/nexus/ora-dubbia", F_OK) && !(cartello_chiuso & 8)) k = 3; if (k != cartello) { cartello = k; scriv->sporca = true; }
+}
 static void disegna_scrivania(Fin *f) {
   if (!f->prova) { cairo_set_operator(f->c, CAIRO_OPERATOR_SOURCE); cairo_set_source_surface(f->c, carta, 0, 0); cairo_paint(f->c); cairo_set_operator(f->c, CAIRO_OPERATOR_OVER); } vista_giro(&vista, (Rett){0, 0, f->l, f->a - BARRA});
-  if (temporanea) {   // partiti da CD o senza un posto dove salvare: si dice chiaramente, con il rimedio accanto
-    Rett r = {f->l - 356, f->a - BARRA - 104, 340, 88}; riemp(f, r, 14, T.superficie); contorno(f, r, 14, T.bordo, 1); scrivi_in(f, FORTE, 13.5, (Rett){r.x + 16, r.y + 10, 300, 20}, SINISTRA, T.testo, "Stai provando Nexus OS"); scrivi_in(f, SANS, 12.5, (Rett){r.x + 16, r.y + 30, 310, 18}, SINISTRA, T.tenue, "I file che crei spariscono quando spegni."); if (tasto(f, (Rett){r.x + 16, r.y + 52, 150, 28}, "disco", "Installa sul PC", PIENO)) nx_nexus("impostazioni", "4"); if (tasto(f, (Rett){r.x + r.l - 36, r.y + 8, 28, 28}, "x", NULL, PIATTO)) temporanea = false;
-  }
+  if (!cartello || cartello_chiuso & 1 << cartello) return;
+  // un cartello alla volta, il piu' importante: c'e' un aggiornamento, i file non restano, la data e' sbagliata
+  static const struct { const char *titolo, *testo, *ico, *tasto, *pagina; double l; } C[] = {{0}, {"C'è un aggiornamento per questo PC", "I tuoi file restano al loro posto.", "scarica", "Aggiorna", "5", 116}, {"Stai provando Nexus OS", "I file che crei spariscono quando spegni.", "disco", "Installa sul PC", "5", 150}, {"L'orologio del PC si era fermato", "La data potrebbe essere sbagliata.", "orologio", "Controlla", "4", 116}};
+  Rett r = {f->l - 356, f->a - BARRA - 104, 340, 88}; riemp(f, r, 14, T.superficie); contorno(f, r, 14, T.bordo, 1); scrivi_in(f, FORTE, 13.5, (Rett){r.x + 16, r.y + 10, 290, 20}, SINISTRA, T.testo, C[cartello].titolo); scrivi_in(f, SANS, 12.5, (Rett){r.x + 16, r.y + 30, 310, 18}, SINISTRA, T.tenue, C[cartello].testo);
+  if (tasto(f, (Rett){r.x + 16, r.y + 52, C[cartello].l, 28}, C[cartello].ico, C[cartello].tasto, PIENO)) nx_nexus("impostazioni", C[cartello].pagina); if (tasto(f, (Rett){r.x + r.l - 36, r.y + 8, 28, 28}, "x", NULL, PIATTO)) { cartello_chiuso |= 1 << cartello; quale_cartello(); }
 }
 static void entra(Vista *w, const char *dir) { nx_nexus("esplora", dir); }
 static void tema_nuovo(void) { static bool ch; static char to[16], sc[PATH_MAX]; char n[PATH_MAX]; sfondo_leggi(n, sizeof n); if (ch != T.chiaro || strcmp(to, T.tonalita) || strcmp(sc, n)) { rifai_carta(); ch = T.chiaro; strcpy(to, T.tonalita); strcpy(sc, n); } for (int i = 0; i < n_cli; i++) colora_cornice(cli[i]); }
-static void ogni_poco(void *d) { static int min = -1; time_t t = time(NULL); int m = localtime(&t)->tm_min; if (m != min) { min = m; barra->sporca = true; } while (waitpid(-1, NULL, WNOHANG) > 0) {} }
+static void ogni_poco(void *d) { quale_cartello(); static int min = -1; time_t t = time(NULL); int m = localtime(&t)->tm_min; if (m != min) { min = m; barra->sporca = true; } while (waitpid(-1, NULL, WNOHANG) > 0) {} }
 
 // ---------------------------------------------------------------- eventi
 static void misura_nuova(int l, int a) {
@@ -349,7 +354,7 @@ int guscio(void) {
   Window r, p, *v = NULL; unsigned nv = 0; XQueryTree(dpy, radice, &r, &p, &v, &nv);   // finestre rimaste da prima (se il guscio e' ripartito)
   char d[600]; scriv = fin_nuova("Scrivania", "scrivania", SL, SA, SENZA_BORDI, disegna_scrivania, NULL); vista_nuova(&vista, scriv, SCRIVANIA, entra); vista_cartella(&vista, casa("Scrivania", d, sizeof d));
   barra = fin_nuova("Barra", "barra", SL, BARRA, SENZA_BORDI, disegna_barra, NULL); fin_sposta(barra, 0, SA - BARRA, SL, BARRA); double as = fmin(540, SA - BARRA - 8); start = fin_nuova("Start", "start", 580, as, FLUTTUA, disegna_start, NULL); fin_sposta(start, (SL - 580) / 2, SA - BARRA - as, 580, as);
-  char me[24]; leggi_num("/run/nexus/memoria", me, sizeof me); temporanea = !strcmp(me, "temporanea"); pop = fin_nuova("Menu", "menu", 200, 100, FLUTTUA, disegna_pop, NULL); nota = fin_nuova("Avviso", "avviso", 200, 44, FLUTTUA, disegna_nota, NULL); giostra = fin_nuova("Finestre", "finestre", 200, 150, FLUTTUA, disegna_giostra, NULL);
+  quale_cartello(); pop = fin_nuova("Menu", "menu", 200, 100, FLUTTUA, disegna_pop, NULL); nota = fin_nuova("Avviso", "avviso", 200, 44, FLUTTUA, disegna_nota, NULL); giostra = fin_nuova("Finestre", "finestre", 200, 150, FLUTTUA, disegna_giostra, NULL);
   rifai_carta(); nx_evento = evento; nx_dopo = componi; nx_tema_cambiato = tema_nuovo; fin_mostra(scriv, true); XLowerWindow(dpy, scriv->x); fin_mostra(barra, true); XSetInputFocus(dpy, scriv->x, RevertToPointerRoot, CurrentTime);
   for (unsigned i = 0; i < nv; i++) { strato_nuovo(v[i]); XWindowAttributes w; if (XGetWindowAttributes(dpy, v[i], &w) && w.map_state == IsViewable && !w.override_redirect) gestisci(v[i]); } if (v) XFree(v);
   static const unsigned bl[] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask};

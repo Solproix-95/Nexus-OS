@@ -25,10 +25,18 @@ interi() {
   for g in /sys/class/block/sd[a-z] /sys/class/block/mmcblk[0-9] /sys/class/block/nvme[0-9]n[0-9]; do
     [ -e "$g/size" ] || continue; d=${g##*/}; no=; for x in $mio; do case $x in $d*) no=1;; esac; done; [ $no ] && continue
     s=$(cat $g/size); [ "$s" -gt 2000000 ] || continue; n=$(pulito "$(cat $g/device/model 2>/dev/null)"); c=vuoto; for q in $g/${d}*; do [ -e $q ] && c=dati; done
-    grep "^$d" $D | grep -q '|ntfs|' && c=windows; echo "$d|${n:-Disco}|$((s * 512))|$c"
+    grep "^$d" $D | grep -q '|ntfs|' && c=windows; grep -q "^$d" $D-nexus && c=nexus; echo "$d|${n:-Disco}|$((s * 512))|$c"
   done
 }
-aggiorna() { interi >$D-interi.n; chmod 644 $D-interi.n; mv $D-interi.n $D-interi; elenca >$D.n; cmp -s $D.n $D 2>/dev/null || { chmod 644 $D.n; mv $D.n $D; }; }
+# Nexus OS gia' installato su questo PC, se non e' quello acceso adesso: partizione|versione (serve al tasto Aggiorna)
+installato() {
+  for p in $(blkid -c /dev/null -t LABEL=NEXUS-DATI -o device 2>/dev/null); do
+    d=${p#/dev/}; [ "$d" = "$(cat /run/nexus/disco-sistema)" ] && continue
+    m=$(awk -v d=$p '$1==d{print $2; exit}' /proc/mounts); t=; [ "$m" ] || { t=/run/nexus/guarda; mkdir -p $t; mount -t ext4 -o ro,noload $p $t 2>/dev/null || continue; m=$t; }
+    v=$(cat $m/nexus/versione 2>/dev/null); [ "$v" ] && [ -f $m/nexus/sistema.sfs ] && [ -f $m/avvio/extlinux.conf ] && echo "$d|$v"; [ "$t" ] && umount $t
+  done
+}
+aggiorna() { installato >$D-nexus.n; chmod 644 $D-nexus.n; mv $D-nexus.n $D-nexus; interi >$D-interi.n; chmod 644 $D-interi.n; mv $D-interi.n $D-interi; elenca >$D.n; cmp -s $D.n $D 2>/dev/null || { chmod 644 $D.n; mv $D.n $D; }; }
 monta() {
   r=$(grep "^$1|" $D) || return; IFS='|' read -r d n t b s m <<F
 $r
@@ -40,14 +48,17 @@ F
 smonta() { grep -q "^$1|" $D && { sync; umount /media/$1 && rmdir /media/$1; }; }
 # Quando una chiavetta viene tolta senza espellerla, la sua cartella vuota sparisce.
 orfani() { for p in /media/*; do [ -d "$p" ] && [ ! -e /sys/class/block/${p##*/} ] && { umount -l $p 2>/dev/null; rmdir $p; }; done; }
-exec 3<>/run/nexus/comandi; prima=
+exec 3<>/run/nexus/comandi; prima=; giri=0
 while :; do
+  giri=$((giri + 1)); [ $giri -ge 300 ] && { giri=0; date +%s >/home/.ora; }   # ogni 10 minuti ci si segna l'ora, per chi ha la pila scarica
   ora=$(echo /sys/class/block/*); [ "$ora" = "$prima" ] || { sleep 1; orfani; aggiorna; prima=$ora; }
   if read -r -t 2 c x resto <&3; then
     case $c in
       spegni) sync; poweroff;; riavvia) sync; reboot;;
       monta) monta "$x"; aggiorna;; smonta) smonta "$x"; aggiorna;;
-      installa) /usr/share/nexus/installa "$x";;
+      installa) /usr/share/nexus/installa "$x"; aggiorna;;
+      aggiorna) grep -q "^$x|" $D-nexus && /usr/share/nexus/aggiorna-pc "$x"; aggiorna;;
+      ora) echo "$x $resto" | grep -Eq '^20[0-9][0-9]-[01][0-9]-[0-3][0-9] [0-2][0-9]:[0-5][0-9]$' && TZ=CET-1CEST,M3.5.0,M10.5.0/3 date -s "$x $resto" >/dev/null && { TZ=CET-1CEST,M3.5.0,M10.5.0/3 hwclock -w -l; rm -f /run/nexus/ora-dubbia; date +%s >/home/.ora; };;
     esac
   fi
 done

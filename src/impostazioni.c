@@ -7,10 +7,11 @@
 #include <strings.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
+#include <time.h>
 #include <unistd.h>
 static Fin *f; static int pagina; static Scorri s; static cairo_surface_t *mini[N_TINTE]; static char scelta[PATH_MAX + 8]; static Elem *foto; static int n_foto; static cairo_surface_t *mini_foto[24];
-static const struct { const char *nome, *ico; } PAG[] = {{"Aspetto", "sole"}, {"Sfondo", "immagine"}, {"Schermo", "pc"}, {"Tastiera", "tastiera"}, {"Installa", "disco"}, {"Informazioni", "info"}};
-#define N_PAG 6
+static const struct { const char *nome, *ico; } PAG[] = {{"Aspetto", "sole"}, {"Sfondo", "immagine"}, {"Schermo", "pc"}, {"Tastiera", "tastiera"}, {"Data e ora", "orologio"}, {"Installa e aggiorna", "disco"}, {"Informazioni", "info"}};
+#define N_PAG 7
 
 // ---------------------------------------------------------------- schermo: le misure che lo schermo sa fare
 static XRRScreenConfiguration *conf; static XRRScreenSize *mis; static int n_mis; static Rotation giro_; static SizeID ora_, prima_; static double torna_a;
@@ -59,30 +60,48 @@ static void info(double x, double y, double l) {
   struct utsname u; uname(&u); snprintf(t, sizeof t, "Linux %s", u.release); riga_info(x, &y, l, "Processore", cpu); peso_umano((long long)tot * 1024, a, sizeof a); peso_umano((long long)(tot - lib) * 1024, b, sizeof b); char m[120]; snprintf(m, sizeof m, "%s, in uso %s", a, b); riga_info(x, &y, l, "Memoria", m);
   struct statvfs q; char c[600]; if (!statvfs(casa("", c, sizeof c), &q)) { peso_umano((long long)q.f_bavail * q.f_frsize, a, sizeof a); snprintf(m, sizeof m, "%s", a); riga_info(x, &y, l, "Spazio libero", m); } riga_info(x, &y, l, "Kernel", t); snprintf(m, sizeof m, "%d × %d", DisplayWidth(dpy, schermo), DisplayHeight(dpy, schermo)); riga_info(x, &y, l, "Schermo", m);
   g = fopen("/run/nexus/memoria", "r"); if (g) { if (fgets(r, sizeof r, g)) riga_info(x, &y, l, "I tuoi file", strstr(r, "temporanea") ? "Solo in memoria: spariscono allo spegnimento" : "Salvati sul disco"); fclose(g); }
+  if ((g = fopen("/run/nexus/perche", "r"))) { if (fgets(r, sizeof r, g) && r[0] != '\n') { r[strcspn(r, "\n")] = 0; riga_info(x, &y, l, "Perché", r); } fclose(g); }
 }
 // ---------------------------------------------------------------- installare Nexus OS su un disco (il lavoro lo fa radice/usr/share/nexus/installa)
 static char disco_scelto[40]; static bool installa_in_corso;
 static void comanda(const char *t) { int d = open("/run/nexus/comandi", O_WRONLY | O_NONBLOCK | O_CLOEXEC); if (d < 0) { avvisa(f, "Il sistema non risponde: riprova fra poco"); return; } if (write(d, t, strlen(t)) < 0) {} close(d); }
 static void conferma_installa(Fin *x, int k, const char *c) { if (k) return; if (strcasecmp(c, "cancella")) { avvisa(f, "Non ho fatto niente: per procedere va scritto CANCELLA"); return; } char t[80]; snprintf(t, sizeof t, "installa %s\n", disco_scelto); installa_in_corso = true; comanda(t); }
 static void installa(double x, double y, double l) {
-  titolo("Installa", "Mette Nexus OS sul disco di questo PC: parte più veloce e i tuoi file restano anche quando spegni.", &y, x, l); char r[300], m[20] = ""; FILE *g = fopen("/run/nexus/installazione", "r"); r[0] = 0; if (g) { if (fgets(r, sizeof r, g)) r[strcspn(r, "\n")] = 0; fclose(g); }
+  titolo("Installa e aggiorna", "Mette Nexus OS sul disco di questo PC: parte più veloce e i tuoi file restano anche quando spegni.", &y, x, l); char r[300], m[20] = ""; FILE *g = fopen("/run/nexus/installazione", "r"); r[0] = 0; if (g) { if (fgets(r, sizeof r, g)) r[strcspn(r, "\n")] = 0; fclose(g); }
   if (!strncmp(r, "passo ", 6) || (installa_in_corso && !r[0])) { static const char *const p[] = {"Mi preparo…", "Preparo il disco…", "Preparo lo spazio per i file…", "Copio Nexus OS… può volerci qualche minuto", "Ultimi ritocchi…"}; int k = r[0] ? atoi(r + 6) : 0; if (k < 0 || k > 4) k = 0; riemp(f, (Rett){x, y + 34, l, 8}, 4, velo(T.testo, 0.12)); riemp(f, (Rett){x, y + 34, l * (k + 0.5) / 5, 8}, 4, T.iri[1]); scrivi_in(f, MEDIO, 14, (Rett){x, y, l, 26}, SINISTRA, T.testo, p[k]); scrivi_in(f, SANS, 13, (Rett){x, y + 50, l, 24}, SINISTRA, T.tenue, "Non spegnere il PC."); return; }
   if (!strcmp(r, "fatto")) { scrivi_in(f, FORTE, 16, (Rett){x, y, l, 26}, SINISTRA, T.ok, "Fatto! Nexus OS è installato."); paragrafo(f, SANS, 14, (Rett){x, y + 34, l, 0}, 21, T.testo, "Ora riavvia dal menu Start e togli il CD o la chiavetta mentre il PC si spegne."); return; }
+  if (!strcmp(r, "aggiornato")) { scrivi_in(f, FORTE, 16, (Rett){x, y, l, 26}, SINISTRA, T.ok, "Fatto! Il PC è aggiornato."); paragrafo(f, SANS, 14, (Rett){x, y + 34, l, 0}, 21, T.testo, "I tuoi file sono rimasti al loro posto. Riavvia dal menu Start e togli il CD o la chiavetta mentre il PC si spegne."); return; }
   if (!strncmp(r, "errore ", 7)) y += paragrafo(f, MEDIO, 14, (Rett){x, y, l, 0}, 21, T.errore, r + 7) + 14;
-  if ((g = fopen("/run/nexus/memoria", "r"))) { if (fgets(m, sizeof m, g)) {} fclose(g); } int n = 0; g = fopen("/run/nexus/dischi-interi", "r");
+  if ((g = fopen("/run/nexus/memoria", "r"))) { if (fgets(m, sizeof m, g)) {} fclose(g); } int n = 0; char vecchia[40], nuova[40], parte[40]; int st = nx_installato(parte, vecchia, nuova);
+  if (st) {   // Nexus OS c'e' gia' su questo PC: si aggiorna tenendo i file
+    char t[200]; Rett q = {x, y, l, 104}; riemp(f, q, 12, T.superficie); if (st == 1) iride(f, q, 12, 1.6); else contorno(f, q, 12, T.bordo, 1); scrivi_in(f, FORTE, 15, (Rett){x + 18, y + 12, l - 36, 24}, SINISTRA, T.testo, st == 1 ? "C'è un aggiornamento per questo PC" : "Nexus OS è già su questo PC"); snprintf(t, sizeof t, st == 1 ? "Dalla %s alla %s. I tuoi file restano." : "La versione installata (%s) è già aggiornata.", vecchia, nuova); scrivi_in(f, SANS, 13.5, (Rett){x + 18, y + 36, l - 36, 22}, SINISTRA, T.tenue, t);
+    if (tasto(f, (Rett){x + 18, y + 62, st == 1 ? 120 : 150, 32}, st == 1 ? "scarica" : "ricarica", st == 1 ? "Aggiorna" : "Copia di nuovo", st == 1 ? PIENO : CONTORNO)) { char k[80]; snprintf(k, sizeof k, "aggiorna %s\n", parte); installa_in_corso = true; comanda(k); } y += 124;
+  }
+  g = fopen("/run/nexus/dischi-interi", "r");
   while (g && fgets(r, sizeof r, g) && n < 6) {
-    r[strcspn(r, "\n")] = 0; char *s_ = r, *d = strsep(&s_, "|"), *nome = strsep(&s_, "|"), *b = strsep(&s_, "|"), *c = s_; if (!c) continue; char a[40], t[200]; peso_umano(atoll(b), a, sizeof a); bool win = !strcmp(c, "windows"), vuoto = !strcmp(c, "vuoto");
-    snprintf(t, sizeof t, "%s · %s", a, win ? "contiene Windows" : vuoto ? "vuoto" : "contiene dei file"); Rett q = {x, y, l, 68}; riemp(f, q, 12, T.superficie); contorno(f, q, 12, T.bordo, 1); icona(f, "disco", x + 16, y + 22, 24, T.testo); scrivi_in(f, MEDIO, 14, (Rett){x + 54, y + 12, l - 190, 22}, SINISTRA, T.testo, nome); scrivi_in(f, SANS, 13, (Rett){x + 54, y + 34, l - 190, 22}, SINISTRA, win ? T.attenzione : T.tenue, t);
-    if (tasto(f, (Rett){x + l - 122, y + 17, 106, 34}, NULL, "Installa qui", CONTORNO)) { snprintf(disco_scelto, sizeof disco_scelto, "%s", d); snprintf(t, sizeof t, "Tutto quello che c'è su “%s” (%s)%s verrà cancellato per sempre. Se sei sicuro, scrivi CANCELLA qui sotto.", nome, a, win ? ", compreso Windows," : ""); dialogo_apri(f, "Cancellare tutto il disco?", t, "", "Cancella e installa", "Annulla", NULL, 1, conferma_installa); }
+    r[strcspn(r, "\n")] = 0; char *s_ = r, *d = strsep(&s_, "|"), *nome = strsep(&s_, "|"), *b = strsep(&s_, "|"), *c = s_; if (!c) continue; char a[40], t[200]; if (st && !n) { scrivi_in(f, FORTE, 14, (Rett){x, y, l, 22}, SINISTRA, T.testo, "Oppure installa da capo, cancellando tutto"); y += 32; } peso_umano(atoll(b), a, sizeof a); bool win = !strcmp(c, "windows"), vuoto = !strcmp(c, "vuoto");
+    snprintf(t, sizeof t, "%s · %s", a, win ? "contiene Windows" : !strcmp(c, "nexus") ? "contiene Nexus OS e i tuoi file" : vuoto ? "vuoto" : "contiene dei file"); Rett q = {x, y, l, 68}; riemp(f, q, 12, T.superficie); contorno(f, q, 12, T.bordo, 1); icona(f, "disco", x + 16, y + 22, 24, T.testo); scrivi_in(f, MEDIO, 14, (Rett){x + 54, y + 12, l - 190, 22}, SINISTRA, T.testo, nome); scrivi_in(f, SANS, 13, (Rett){x + 54, y + 34, l - 190, 22}, SINISTRA, win ? T.attenzione : T.tenue, t);
+    if (tasto(f, (Rett){x + l - 122, y + 17, 106, 34}, NULL, "Installa qui", CONTORNO)) { snprintf(disco_scelto, sizeof disco_scelto, "%s", d); snprintf(t, sizeof t, "Tutto quello che c'è su “%s” (%s)%s verrà cancellato per sempre. Se sei sicuro, scrivi CANCELLA qui sotto.", nome, a, win ? ", compreso Windows," : !strcmp(c, "nexus") ? ", compresi i tuoi file di Nexus OS," : ""); dialogo_apri(f, "Cancellare tutto il disco?", t, "", "Cancella e installa", "Annulla", NULL, 1, conferma_installa); }
     y += 78; n++;
   }
-  if (g) fclose(g); if (!n) paragrafo(f, SANS, 14, (Rett){x, y, l, 0}, 21, T.tenue, !strncmp(m, "disco", 5) ? "Non ci sono altri dischi. I tuoi file sono già salvati sul disco da cui è partito il PC." : "Non ho trovato nessun disco su cui installare.");
+  if (g) fclose(g); if (!n && !st) paragrafo(f, SANS, 14, (Rett){x, y, l, 0}, 21, T.tenue, !strncmp(m, "disco", 5) ? "Non ci sono altri dischi. I tuoi file sono già salvati sul disco da cui è partito il PC." : "Non ho trovato nessun disco su cui installare.");
+}
+// ---------------------------------------------------------------- data e ora: si cambia con i tasti + e -
+static struct tm quando; static bool ora_toccata;
+static void data_ora(double x, double y, double l) {
+  titolo("Data e ora", "Se il PC le perde ogni volta che stacchi la corrente, la pila della scheda madre è scarica (di solito una CR2032).", &y, x, l); if (!ora_toccata) { time_t t = time(NULL); quando = *localtime(&t); }
+  static const char *const M[] = {"gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"}; static const char *const N[] = {"Giorno", "Mese", "Anno", "Ora", "Minuti"}; char v[5][16]; snprintf(v[0], 16, "%d", quando.tm_mday); snprintf(v[1], 16, "%s", M[quando.tm_mon]); snprintf(v[2], 16, "%d", quando.tm_year + 1900); snprintf(v[3], 16, "%02d", quando.tm_hour); snprintf(v[4], 16, "%02d", quando.tm_min);
+  for (int i = 0; i < 5; i++) {
+    riemp(f, (Rett){x, y, l, 1}, 0, T.bordo); scrivi_in(f, SANS, 14, (Rett){x, y, 120, 46}, SINISTRA, T.tenue, N[i]); int d = tasto(f, (Rett){x + l - 184, y + 6, 34, 34}, "meno", NULL, CONTORNO) ? -1 : 0; scrivi_in(f, MEDIO, 15, (Rett){x + l - 148, y, 112, 46}, CENTRO, T.testo, v[i]); if (tasto(f, (Rett){x + l - 34, y + 6, 34, 34}, "piu", NULL, CONTORNO)) d = 1; y += 46;
+    if (d) { ora_toccata = true; if (i == 0) quando.tm_mday += d; else if (i == 1) { quando.tm_mon += d; if (quando.tm_mday > 28) quando.tm_mday = 28; } else if (i == 2) quando.tm_year += d; else if (i == 3) quando.tm_hour += d; else quando.tm_min += d; quando.tm_isdst = -1; if (quando.tm_year < 126) quando.tm_year = 126; if (quando.tm_year > 199) quando.tm_year = 199; mktime(&quando); f->sporca = true; }
+  }
+  y += 14; if (tasto_spento(f, (Rett){x, y, 110, 36}, "spunta", "Imposta", PIENO, !ora_toccata)) { char t[60]; strftime(t, sizeof t, "ora %Y-%m-%d %H:%M\n", &quando); comanda(t); ora_toccata = false; avvisa(f, "Fatto"); }
 }
 static void disegna(Fin *x) {
   bool st = f->l < 600; double lat = st ? 56 : 200; riemp(f, (Rett){0, 0, f->l, f->a}, 0, T.sfondo); riemp(f, (Rett){0, 0, lat, f->a}, 0, T.laterale); riemp(f, (Rett){lat - 1, 0, 1, f->a}, 0, T.bordo);
   for (int i = 0; i < N_PAG; i++) { Rett r = {8, 14 + i * 40, lat - 16, 36}; bool sc = pagina == i; if (sc) { riemp(f, r, 9, T.scelto); contorno(f, r, 9, velo(T.testo, 0.14), 1); } else if (sopra(f, r)) riemp(f, r, 9, velo(T.testo, 0.06)); icona(f, PAG[i].ico, r.x + 11, r.y + 9, 18, sc ? T.testo : T.tenue); if (!st) scrivi_in(f, sc ? MEDIO : SANS, 14, (Rett){r.x + 40, r.y, r.l - 46, 36}, SINISTRA, T.testo, PAG[i].nome); if (cliccato(f, r)) { pagina = i; s.y = 0; if (i == 1) foto_leggi(); if (i == 2) schermo_leggi(); f->fuoco = NULL; } }
-  double l = fmin(620, f->l - lat - 56), xx = lat + 28; static double alto[N_PAG] = {470, 600, 400, 1400, 500, 470}; Rett z = {lat, 0, f->l - lat, f->a}; scorrevole(f, z, &s, alto[pagina]); taglia(f, z); double y = 22 - s.y, h;
-  switch (pagina) { case 0: aspetto(xx, y, l); break; case 1: h = sfondo(xx, y, l) + 22; if (h != alto[1]) { alto[1] = h; } break; case 2: h = schermo_(xx, y, l); if (h > 0) alto[2] = h + 22; break; case 3: tastiera(xx, y, l); break; case 4: installa(xx, y, l); break; default: info(xx, y, l); } ritaglio_fine(f);
+  double l = fmin(620, f->l - lat - 56), xx = lat + 28; static double alto[N_PAG] = {470, 600, 400, 1400, 430, 640, 510}; Rett z = {lat, 0, f->l - lat, f->a}; scorrevole(f, z, &s, alto[pagina]); taglia(f, z); double y = 22 - s.y, h;
+  switch (pagina) { case 0: aspetto(xx, y, l); break; case 1: h = sfondo(xx, y, l) + 22; if (h != alto[1]) { alto[1] = h; } break; case 2: h = schermo_(xx, y, l); if (h > 0) alto[2] = h + 22; break; case 3: tastiera(xx, y, l); break; case 4: data_ora(xx, y, l); break; case 5: installa(xx, y, l); break; default: info(xx, y, l); } ritaglio_fine(f);
 }
 static void tema_nuovo(void) { sfondo_leggi(scelta, sizeof scelta); sfondi_rifai(); }
 static void aggiorna(void *d) { if (pagina >= 4) f->sporca = true; }

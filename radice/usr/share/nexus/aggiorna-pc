@@ -1,0 +1,18 @@
+#!/bin/sh
+# Aggiorna il Nexus OS installato su questo PC con quello da cui si e' partiti (CD o chiavetta). I file dell'utente (cartella "dati") non si toccano mai.
+# La versione nuova si copia accanto a quella vecchia e si controlla; solo alla fine prende il suo posto. Dice a che punto e' come "installa".
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+S=/run/nexus/installazione; p=$1; M=/run/nexus/mezzo; mio=
+dici() { echo "$*" >$S.n; chmod 644 $S.n; mv $S.n $S; }
+fine() { [ "$mio" ] && umount $Q 2>/dev/null; }
+male() { rm -rf "$Q/nexus.nuovo" "$Q"/avvio/*.nuovo; sync; fine; dici "errore $* I tuoi file non sono stati toccati."; exit 1; }
+[ -b /dev/$p ] || { Q=/nessuna; male "Il disco non c'e' piu'."; }
+dici "passo 1"; Q=$(awk -v d=/dev/$p '$1==d{print $2; exit}' /proc/mounts)
+if [ -z "$Q" ]; then mio=si; Q=/run/nexus/disco-nuovo; mkdir -p $Q; fsck.ext4 -p /dev/$p >/dev/null 2>&1; mount -t ext4 -o noatime /dev/$p $Q || { mio=; Q=/nessuna; male "Il disco non si apre."; }; fi
+[ -f $Q/nexus/sistema.sfs ] && [ -d $Q/avvio ] || male "Su questo disco non c'e' Nexus OS."
+rm -rf $Q/nexus.nuovo $Q/nexus.prima; [ "$(df -m $Q | awk 'END{print $4}')" -gt 120 ] || male "Lo spazio e' quasi finito: libera almeno 120 MB."
+dici "passo 3"; mkdir $Q/nexus.nuovo && cp $M/nexus/sistema.sfs $M/nexus/versione $Q/nexus.nuovo/ && cp $M/avvio/vmlinuz $Q/avvio/vmlinuz.nuovo && cp $M/avvio/initramfs $Q/avvio/initramfs.nuovo && cp /usr/share/nexus/extlinux.conf $Q/avvio/extlinux.conf.nuovo || male "Copia non riuscita."
+sync; echo 1 >/proc/sys/vm/drop_caches   # si rilegge dal disco, non dalla memoria
+cmp -s $M/nexus/sistema.sfs $Q/nexus.nuovo/sistema.sfs && cmp -s $M/avvio/vmlinuz $Q/avvio/vmlinuz.nuovo && cmp -s $M/avvio/initramfs $Q/avvio/initramfs.nuovo || male "La copia non e' uguale all'originale."
+dici "passo 4"; mv $Q/nexus $Q/nexus.prima && mv $Q/nexus.nuovo $Q/nexus && mv $Q/avvio/vmlinuz.nuovo $Q/avvio/vmlinuz && mv $Q/avvio/initramfs.nuovo $Q/avvio/initramfs && mv $Q/avvio/extlinux.conf.nuovo $Q/avvio/extlinux.conf || male "Non sono riuscito a finire: riprova prima di spegnere."
+sync; rm -rf $Q/nexus.prima; sync; fine; dici "aggiornato"

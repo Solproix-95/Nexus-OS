@@ -71,6 +71,8 @@ double nx_ora(void);
 Cursor nx_cursore(int tipo);
 void nx_esegui(const char *const *argomenti);             // apre un programma staccato
 void nx_resta(void);                                       // l'utente ha annullato la chiusura: il PC non si spegne piu'
+// Nexus OS installato su questo PC, diverso da quello acceso: 0 non c'e', 1 si puo' aggiornare, 2 e' gia' aggiornato.
+int nx_installato(char parte[40], char vecchia[40], char nuova[40]);
 void nx_nexus(const char *programma, const char *file);   // apre un programma di Nexus OS
 
 Fin *fin_nuova(const char *titolo, const char *classe, int l, int a, int tipo, void (*disegna)(Fin *), void *dati);

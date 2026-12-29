@@ -9,7 +9,7 @@ rsync -a --exclude='/usr/lib/libLLVM*' --exclude='/usr/lib/libgallium*' --exclud
   --exclude='/usr/lib/xorg/modules/libglamoregl.so' --exclude='/usr/lib/xorg/modules/extensions/libglx.so' --exclude='/usr/lib/libepoxy*' --exclude='/usr/share/fonts/*' --exclude='/lib/firmware/amdgpu' --exclude='/usr/lib/firmware/amdgpu' --exclude='/usr/share/hwdata' --exclude='/var/cache/*' --exclude='/lib/apk' --exclude='/usr/lib/apk' --exclude='/etc/apk' \
   --exclude='/usr/share/man' --exclude='/usr/share/doc' --exclude='/usr/share/syslinux/*' --exclude='/dev/*' --exclude='/proc/*' --exclude='/sys/*' --exclude='/usr/lib/libxml2*' --exclude='/usr/lib/libsensors*' "$R/" "$P/"
 mkdir -p "$P/usr/share/syslinux" "$P/usr/share/fonts" "$P/run" "$P/media" "$P/home"; cp "$R"/usr/share/syslinux/{menu.c32,libutil.c32,mbr.bin} "$P/usr/share/syslinux/"; cp -a "$R/usr/share/fonts/misc/cursor.pcf.gz" "$P/usr/share/fonts/" 2>/dev/null || true
-cp -r "$QUI/radice/." "$P/"; chmod 755 "$P"/etc/init.d/{avvio,spegnimento} "$P"/usr/share/nexus/{sessione,servizio,installa}
+cp -r "$QUI/radice/." "$P/"; chmod 755 "$P"/etc/init.d/{avvio,spegnimento} "$P"/usr/share/nexus/{sessione,servizio,installa,aggiorna-pc}
 install -m755 "$C/nexus" "$P/usr/bin/nexus"; mkdir -p "$P/usr/share/nexus/caratteri"; cp "$QUI"/caratteri/* "$P/usr/share/nexus/caratteri/"
 mkdir -p "$P/lib/modules"; rsync -a --exclude=build --exclude=source "$F/moduli/lib/modules/" "$P/lib/modules/"; depmod -b "$P" "$(cat "$F/versione-kernel")"
 grep -q '^utente:' "$P/etc/passwd" || { echo 'utente:x:1000:1000:Utente:/home/utente:/bin/false' >>"$P/etc/passwd"; echo 'utente:x:1000:' >>"$P/etc/group"; echo 'utente:!::0:::::' >>"$P/etc/shadow"; }

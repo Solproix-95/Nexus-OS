@@ -26,24 +26,39 @@ trova_mezzo() {
 }
 n=0; until trova_mezzo; do n=$((n+1)); [ $n -gt 40 ] && aiuto "Non trovo il disco di Nexus OS."; sleep 1; done
 
-# Partendo da una chiavetta, lo spazio che avanza diventa il posto dei file (una volta sola, e solo su quella chiavetta:
-# si scrive soltanto se le ultime due righe della sua tabella delle partizioni sono vuote).
-prepara_chiavetta() {
-  case $MEZZO in sd*) ;; *) return;; esac
-  disco=${MEZZO%%[0-9]*}; [ "$(cat /sys/class/block/$disco/removable)" = 1 ] || return
-  [ -e /sys/class/block/${disco}4 ] && return
-  [ "$(dd if=/dev/$disco bs=1 skip=478 count=32 2>/dev/null | tr -d '\0' | wc -c)" = 0 ] || return
-  [ "$(dd if=/dev/$disco bs=1 skip=510 count=2 2>/dev/null | hexdump -v -e '1/1 "%02x"')" = 55aa ] || return
-  tot=$(cat /sys/class/block/$disco/size); inizio=$(( ($(cat /nexus-settori) + 4095) / 2048 * 2048 )); q=$((tot - inizio - 2048)); [ $q -gt 131072 ] || return   # almeno 64 MB
-  [ $q -gt 4294967000 ] && q=4294967000
-  le32() { printf "\\$(printf %03o $(($1 & 255)))\\$(printf %03o $(($1 >> 8 & 255)))\\$(printf %03o $(($1 >> 16 & 255)))\\$(printf %03o $(($1 >> 24 & 255)))"; }
-  { printf '\000\376\377\377\203\376\377\377'; le32 $inizio; le32 $q; } | dd of=/dev/$disco bs=1 seek=494 conv=notrunc 2>/dev/null
-  sync; blockdev --rereadpt /dev/$disco 2>/dev/null; sleep 1; [ -b /dev/${disco}4 ] || return
-  echo "                    Preparo la chiavetta per i tuoi file..."; mke2fs -q -t ext4 -m 1 -L NEXUS-DATI /dev/${disco}4 </dev/null >/dev/null 2>&1
+# Partendo da una chiavetta, lo spazio che avanza diventa il posto dei file (una volta sola, e solo su quella chiavetta).
+# PERCHE dice cosa e' andato storto: si legge in Impostazioni, Informazioni.
+PERCHE=; esterno() { [ "$(cat /sys/class/block/$1/removable)" = 1 ] || readlink -f /sys/class/block/$1 | grep -q /usb; }
+prepara_chiavetta() {   # chiavetta scritta "cosi' com'e'" (immagine DD): si aggiunge una partizione, solo se le ultime due righe della tabella sono vuote
+  case $MEZZO in sd*) ;; *) PERCHE="partito da CD"; return;; esac
+  disco=${MEZZO%%[0-9]*}; esterno $disco || { PERCHE="non e' una chiavetta"; return; }
+  if [ ! -e /sys/class/block/${disco}4 ]; then
+    [ "$(dd if=/dev/$disco bs=1 skip=478 count=32 2>/dev/null | tr -d '\0' | wc -c)" = 0 ] || { PERCHE="tabella delle partizioni piena"; return; }
+    [ "$(dd if=/dev/$disco bs=1 skip=510 count=2 2>/dev/null | hexdump -v -e '1/1 "%02x"')" = 55aa ] || { PERCHE="tabella delle partizioni assente"; return; }
+    tot=$(cat /sys/class/block/$disco/size); inizio=$(( ($(cat /nexus-settori) + 4095) / 2048 * 2048 )); q=$((tot - inizio - 2048)); [ $q -gt 131072 ] || { PERCHE="chiavetta troppo piccola"; return; }
+    [ $q -gt 4294967000 ] && q=4294967000
+    le32() { printf "\\$(printf %03o $(($1 & 255)))\\$(printf %03o $(($1 >> 8 & 255)))\\$(printf %03o $(($1 >> 16 & 255)))\\$(printf %03o $(($1 >> 24 & 255)))"; }
+    { printf '\000\376\377\377\203\376\377\377'; le32 $inizio; le32 $q; } | dd of=/dev/$disco bs=1 seek=494 conv=notrunc 2>/dev/null || { PERCHE="chiavetta protetta da scrittura"; return; }
+    sync; blockdev --rereadpt /dev/$disco 2>/dev/null; n=0; until [ -b /dev/${disco}4 ] || [ $n -gt 9 ]; do sleep 1; n=$((n+1)); done
+    [ -b /dev/${disco}4 ] || { PERCHE="partizione non creata"; return; }
+    echo "                    Preparo la chiavetta per i tuoi file..."; mke2fs -q -t ext4 -m 1 -L NEXUS-DATI /dev/${disco}4 </dev/null >/dev/null 2>&1 || { PERCHE="partizione non preparata"; return; }
+  fi
+  DATI=/dev/${disco}4
 }
-[ $TIPO = iso9660 ] && prepara_chiavetta
+prepara_fat() {   # chiavetta scritta da Rufus in "modalita' ISO" (FAT32): i file stanno in un file-disco, nexus/dati.img
+  disco=${MEZZO%%[0-9]*}; esterno $disco || { PERCHE="non e' una chiavetta"; return; }
+  mount -o remount,rw /mezzo 2>/dev/null && touch /mezzo/nexus/prova 2>/dev/null || { PERCHE="chiavetta protetta da scrittura"; return; }; rm -f /mezzo/nexus/prova
+  if [ ! -f /mezzo/nexus/dati.img ]; then
+    libero=$(df -m /mezzo | awk 'END{print $4}'); m=256; [ "$libero" -gt 300 ] || m=$((libero - 20)); [ $m -ge 64 ] || { PERCHE="chiavetta piena"; return; }
+    echo "              Preparo la chiavetta per i tuoi file: un paio di minuti..."
+    dd if=/dev/zero of=/mezzo/nexus/dati.nuovo bs=1M count=$m 2>/dev/null && mke2fs -q -F -t ext4 -m 1 /mezzo/nexus/dati.nuovo </dev/null >/dev/null 2>&1 && sync && mv /mezzo/nexus/dati.nuovo /mezzo/nexus/dati.img || { rm -f /mezzo/nexus/dati.nuovo; PERCHE="spazio non preparato"; return; }
+  fi
+  DATI=$(losetup -f); losetup $DATI /mezzo/nexus/dati.img || { DATI=; PERCHE="spazio dei file non apribile"; }
+}
+DATI=; [ $TIPO = iso9660 ] && prepara_chiavetta
 
 if [ $TIPO = ext4 ]; then e2fsck -p /dev/$MEZZO >/dev/null 2>&1; mount -t ext4 -o noatime /dev/$MEZZO /mezzo || mount -t ext4 -o ro /dev/$MEZZO /mezzo || aiuto "Il disco non si legge bene."; else mount -t $TIPO -o ro /dev/$MEZZO /mezzo || aiuto "Il disco non si legge bene."; fi
+[ $TIPO = vfat ] && prepara_fat
 mount -t squashfs -o loop,ro /mezzo/nexus/sistema.sfs /sotto || aiuto "Nexus OS su questo disco e' rovinato: va ricopiato."
 mount -t tmpfs -o size=25%,mode=755 sopra /sopra; mkdir -p /sopra/f /sopra/l
 mount -t overlay -o lowerdir=/sotto,upperdir=/sopra/f,workdir=/sopra/l sistema /nuova || aiuto "Il sistema non parte."
@@ -53,10 +68,10 @@ mkdir -p /nuova/run /nuova/tmp /nuova/home; mount -t tmpfs -o mode=755,size=32m 
 dove=temporanea
 if [ $TIPO = ext4 ] && [ -d /nuova/run/nexus/mezzo/dati ] && touch /nuova/run/nexus/mezzo/dati/.prova 2>/dev/null; then mount --bind /nuova/run/nexus/mezzo/dati /nuova/home && dove=disco; echo $MEZZO >/nuova/run/nexus/disco-dati
 else
-  p=$(findfs LABEL=NEXUS-DATI 2>/dev/null)
-  if [ -b "$p" ]; then e2fsck -p $p >/dev/null 2>&1; if mount -t ext4 -o noatime,nosuid,nodev $p /nuova/run/nexus/dati; then mkdir -p /nuova/run/nexus/dati/dati; mount --bind /nuova/run/nexus/dati/dati /nuova/home && dove=disco; echo ${p#/dev/} >/nuova/run/nexus/disco-dati; fi; fi
+  p=$DATI; [ "$p" ] || p=$(findfs LABEL=NEXUS-DATI 2>/dev/null)   # prima la chiavetta da cui si e' partiti, poi il disco dov'e' installato
+  if [ -b "$p" ]; then e2fsck -p $p >/dev/null 2>&1; if mount -t ext4 -o noatime,nosuid,nodev $p /nuova/run/nexus/dati; then mkdir -p /nuova/run/nexus/dati/dati; mount --bind /nuova/run/nexus/dati/dati /nuova/home && dove=disco; echo ${p#/dev/} >/nuova/run/nexus/disco-dati; else PERCHE="spazio dei file rovinato"; fi; fi
 fi
 [ $dove = disco ] || mount -t tmpfs -o size=40%,mode=755 casa /nuova/home
-echo $dove >/nuova/run/nexus/memoria; echo $MEZZO >/nuova/run/nexus/disco-sistema
+[ $dove = disco ] || echo "$PERCHE" >/nuova/run/nexus/perche; echo $dove >/nuova/run/nexus/memoria; echo $MEZZO >/nuova/run/nexus/disco-sistema
 mount --move /proc /nuova/proc; mount --move /sys /nuova/sys; mount --move /dev /nuova/dev
 exec switch_root /nuova /sbin/init </nuova/dev/console >/nuova/dev/console 2>&1

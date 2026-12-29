@@ -41,6 +41,7 @@ static const struct { const char *nome, *svg; } ICONE[] = {
     {"griglia", "<rect width=\"7\" height=\"7\" x=\"3\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"3\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"14\" y=\"14\" rx=\"1\"/><rect width=\"7\" height=\"7\" x=\"3\" y=\"14\" rx=\"1\"/>"},
     {"elenco", "<path d=\"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01\"/>"},
     {"batteria", "<rect width=\"16\" height=\"10\" x=\"2\" y=\"7\" rx=\"2\"/><path d=\"M22 11v2\"/>"},
+    {"orologio", "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 6v6l4 2\"/>"},
     {"info", "<circle cx=\"12\" cy=\"12\" r=\"10\"/><path d=\"M12 16v-4M12 8h.01\"/>"},
     {"tastiera", "<rect width=\"20\" height=\"14\" x=\"2\" y=\"5\" rx=\"2\"/><path d=\"M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 15h8M6 12h.01M10 12h.01M14 12h.01M18 12h.01\"/>"},
     {"annulla", "<path d=\"M3 7v6h6\"/><path d=\"M21 17a9 9 0 0 0-15-6.7L3 13\"/>"},

@@ -375,7 +375,7 @@ static void menu_giro(Fin *f) {
   if (f->prova) {
     if ((f->giu || f->giu_destro) && !dentro(r, f->mx, f->my)) { f->menu.aperto = false; f->giu = f->giu_destro = f->su = false; f->sporca = true; return; }
     int d = f->tasto == XK_Down ? 1 : f->tasto == XK_Up ? -1 : 0;
-    if (d) { int k = f->menu.scelto, giri = 0; do { k = (k + d + f->menu.n) % f->menu.n; } while ((!f->menu.v[k].nome || f->menu.v[k].spento) && giri++ < 30); f->menu.scelto = k; }
+    if (d) { int k = f->menu.scelto < 0 && d < 0 ? 0 : f->menu.scelto, giri = 0; do { k = (k + d + f->menu.n) % f->menu.n; } while ((!f->menu.v[k].nome || f->menu.v[k].spento) && giri++ < 30); f->menu.scelto = k; }
     if (f->tasto == XK_Escape) { f->menu.aperto = false; f->tasto = 0; return; }
     if (f->tasto == XK_Return && f->menu.scelto >= 0) fatto = f->menu.v[f->menu.scelto].id;
     f->tasto = 0; f->testo[0] = 0;
@@ -517,6 +517,11 @@ Cursor nx_cursore(int tipo) {
 // ---------------------------------------------------------------- programmi e appunti
 void nx_esegui(const char *const *arg) { pid_t p = fork(); if (p == 0) { if (fork() == 0) { setsid(); for (int i = 3; i < 256; i++) close(i); signal(SIGPIPE, SIG_DFL); execvp(arg[0], (char *const *)arg); _exit(127); } _exit(0); } if (p > 0) waitpid(p, NULL, 0); }
 void nx_nexus(const char *prog, const char *file) { char io[512]; ssize_t n = readlink("/proc/self/exe", io, sizeof io - 1); if (n < 0) return; io[n] = 0; const char *a[] = {io, prog, file, NULL}; nx_esegui(a); }
+int nx_installato(char parte[40], char vecchia[40], char nuova[40]) {
+  char a[120] = "", b[80] = ""; FILE *g = fopen("/run/nexus/dischi-nexus", "r"); if (g) { if (!fgets(a, sizeof a, g)) a[0] = 0; fclose(g); } if ((g = fopen("/run/nexus/mezzo/nexus/versione", "r"))) { if (!fgets(b, sizeof b, g)) b[0] = 0; fclose(g); }
+  char *v = strchr(a, '|'); if (!v || !b[0]) return 0; *v++ = 0; v[strcspn(v, "\n")] = 0; b[strcspn(b, "\n")] = 0; const char *da = strchr(v, '-'), *db = strchr(b, '-'); if (!da || !db) return 0;   // versione-dataora: conta la data
+  snprintf(parte, 40, "%s", a); snprintf(vecchia, 40, "%.*s", (int)(da - v), v); snprintf(nuova, 40, "%.*s", (int)(db - b), b); return strcmp(da, db) < 0 ? 1 : 2;
+}
 void nx_resta(void) { XChangeProperty(dpy, radice, XInternAtom(dpy, "_NEXUS_RESTA", False), XA_STRING, 8, PropModeReplace, (unsigned char *)"1", 1); XFlush(dpy); }
 void appunti_metti(const char *t, size_t n) { char p[64]; snprintf(p, sizeof p, APPUNTI ".%d", getpid()); int d = open(p, O_CREAT | O_WRONLY | O_TRUNC | O_NOFOLLOW, 0600); if (d < 0) return; bool ok = write(d, t, n) == (ssize_t)n; close(d); if (ok) rename(p, APPUNTI); else unlink(p); }
 char *appunti_leggi(void) { int d = open(APPUNTI, O_RDONLY | O_NOFOLLOW); struct stat s; if (d < 0) return NULL; char *b = NULL; if (!fstat(d, &s) && s.st_size < 64 << 20 && (b = malloc(s.st_size + 1))) { ssize_t n = read(d, b, s.st_size); if (n <= 0) { free(b); b = NULL; } else b[n] = 0; } close(d); return b; }
