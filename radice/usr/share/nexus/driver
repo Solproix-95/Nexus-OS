@@ -4,6 +4,7 @@
 #   driver attiva          all'accensione: dice al kernel di cercare anche tra quelli scaricati
 #   driver elenco          scrive /run/nexus/driver, una riga ciascuno: codice|nome|a cosa serve|stato|MB|1 se il PC ha quella scheda|errore
 #   driver scarica <codice>     driver togli <codice>
+#   driver automatico      (solo 64 bit) sempre in moto: se una scheda chiede un firmware che non c'e', lo cerca e lo installa da solo appena c'e' Internet
 # Stanno in /home/.driver, quindi restano anche dopo gli aggiornamenti. Ogni file scaricato si controlla prima di usarlo: impronta SHA-256 scritta
 # qui sotto, oppure firma di Alpine. Se non torna, si butta. Le cancellazioni usano ${x:?}: se manca un valore ci si ferma.
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
@@ -33,23 +34,51 @@ pezzo_deb() {
   pos=8; tot=$(stat -c %s $1); while [ $pos -lt $tot ]; do h=$(tail -c +$((pos + 1)) $1 | head -c 60); n=$(echo "$h" | cut -c1-16 | tr -d ' /'); m=$(echo "$h" | cut -c49-58 | tr -d ' '); case $m in ''|*[!0-9]*) return 1;; esac
     case $n in $2) tail -c +$((pos + 61)) $1 | head -c $m; return;; esac; pos=$((pos + 60 + m + m % 2)); done; return 1
 }
+# pacchetto <nome>: scarica un pacchetto di firmware da Alpine, ne controlla la firma e lo apre in $T/fw
+pacchetto() {
+  : >$T/nessuno; apk --root $T/apk --initdb add >/dev/null 2>&1
+  for r in ${fonte:-https://dl-cdn.alpinelinux.org/alpine/v3.25/main http://dl-cdn.alpinelinux.org/alpine/v3.25/main}; do   # (con la data del PC sbagliata https non va: resta http, tanto conta la firma)
+    apk --root $T/apk --keys-dir /usr/share/nexus/chiavi --repositories-file $T/nessuno --repository $r --no-cache fetch -q -o $T/p $1 >$T/log 2>&1; ls $T/p/$1-[0-9]*.apk >/dev/null 2>&1 && break
+  done
+  ls $T/p/$1-[0-9]*.apk >/dev/null 2>&1 || { cp $T/log $R/driver-registro; grep -qi "no such package" $T/log && exit 3; male "Non riesco: controlla Internet e la data del PC"; }
+  tar xzf $T/p/$1-[0-9]*.apk -C $T/x 2>/dev/null; for d in $T/x/lib/firmware $T/x/usr/lib/firmware; do [ -d $d ] && cp -a $d/. $T/fw/; done
+  find $T/fw -type l -name '*.zst' | while read -r l; do m=$(readlink $l); ln -sf ${m%.zst} ${l%.zst}; unlink $l; done; find $T/fw -type f -name '*.zst' -exec zstd -q -d --rm {} +
+}
+# metti <codice>: quello che c'e' in $T/fw entra tra i driver scaricati
+metti() {
+  ( cd $T/fw && find . ! -type d | sed 's#^\./##' ) >$T/file; [ -s $T/file ] || male "Il file scaricato non si apre: riprova"
+  mkdir -p $D/firmware && cp -a $T/fw/. $D/firmware/ && sync && mv $T/file $D/$1.file || male "Non riesco a scrivere sul disco."
+}
+# Un firmware che nessuno ha: i nomi "iwlwifi" e "regulatory" il kernel li chiede a tentativi, quindi non sono una mancanza vera.
+automatico() {
+  while sleep 25; do
+    grep -q '|collegato|' $R/rete 2>/dev/null || continue; elenco; mkdir -p $D
+    while read -r x; do
+      case $x in ''|iwlwifi*|regulatory*|*..*|/*|b43/ucode*_open*|b43-open/*|*[!A-Za-z0-9._/,+-]*) continue;; esac; grep -qxF "$x" $D/provati 2>/dev/null && continue; [ -e "$D/firmware/$x" ] && continue; [ "$(grep -cxF "$x" $R/driver-tentati 2>/dev/null)" -ge 3 ] 2>/dev/null && continue; echo "$x" >>$R/driver-tentati   # tre tentativi per accensione
+      case $x in b43/*) id=b43;; ipw2*) id=ipw;; nvidia/*) id=nvidia;; */*) id=auto${x%%/*};; *) id=autoother;; esac; mkdir $R/driver-blocco 2>/dev/null || continue; id=$(echo $id | tr -cd 'a-z0-9_'); rm -f "${R:?}/driver-errore-${id:?}"
+      case $id in auto*) ( preparati 100; pacchetto linux-firmware-$(case $x in */*) echo ${x%%/*};; *) echo other;; esac); [ -e "$T/fw/$x" ] || exit 3; case $x in */*) ;; *) mv "$T/fw/$x" $T/solo; rm -rf "${T:?}/fw"; mkdir $T/fw; mv $T/solo "$T/fw/$x"; id=$id$(echo $x | tr -cd 'a-z0-9');; esac; metti $id; attiva; risveglia "$x" ); e=$?;;
+      *) if [ -f $D/$id.file ]; then e=1; else echo $id >$R/driver-corso; elenco; ( scarica ); e=$?; rm -f "${R:?}/driver-corso"; fi;; esac
+      rmdir $R/driver-blocco; [ $e = 1 ] || echo "$x" >>$D/provati; [ $e = 0 ] && { echo "$x" >$R/driver-novita; chmod 644 $R/driver-novita; }; elenco
+    done <$R/driver-mancanti
+  done
+}
+# La scheda che aspettava quel file riparte: prima quelle rimaste senza driver, poi il modulo che l'ha chiesto (la grafica no: li' serve un riavvio)
+risveglia() {
+  for b in pci usb; do for d in /sys/bus/$b/devices/*; do [ -e $d/driver ] || echo ${d##*/} >/sys/bus/$b/drivers_probe; done; done 2>/dev/null
+  m=$(dmesg | grep -F "firmware load for $1 failed" | tail -1 | sed 's/^\[[^]]*\] *//; s/ .*//'); case $m in ''|amdgpu|radeon|i915|xe|nouveau) ;; *) [ -d /sys/module/$m ] && modprobe -r $m 2>/dev/null && modprobe $m;; esac; true
+}
+preparati() { T=$(mktemp -d "$D/lavoro.XXXXXX") || male "Non riesco a scrivere sul disco."; mkdir $T/fw $T/x $T/p; trap 'rm -rf "${T:?}"' EXIT; [ "$(df -m $T | awk 'END{print $4}')" -gt $(($1 * 5 / 2 + 30)) ] || male "Non c'è abbastanza spazio libero."; }
 scarica() {
-  T=$(mktemp -d "$D/lavoro.XXXXXX") || male "Non riesco a scrivere sul disco."; mkdir $T/fw $T/x $T/p; trap 'rm -rf "${T:?}"' EXIT; mb=$(campo $id 5)
-  [ "$(df -m $T | awk 'END{print $4}')" -gt $((mb * 5 / 2 + 30)) ] || male "Non c'è abbastanza spazio libero."
+  preparati $(campo $id 5)
   case $id in
     b43) prendi $T/a f1e7067aac5b62b67b8b6e4c517990277804339ac16065eb13c731ff909ae46f mirror2.openwrt.org/sources/broadcom-wl-5.100.138.tar.bz2
       tar xjf $T/a -C $T/x broadcom-wl-5.100.138/linux/wl_apsta.o && b43-fwcutter -w $T/fw $T/x/broadcom-wl-5.100.138/linux/wl_apsta.o >/dev/null 2>&1;;
     ipw) prendi $T/a e0e208dedda09dce9b2229f97764a731ff6cfc6dfb16885d23f0ba6cfdc0eb64 deb.debian.org/debian/pool/non-free-firmware/f/firmware-nonfree/firmware-ipw2x00_20230210-5_all.deb
       pezzo_deb $T/a data.tar.xz | unxz | tar x -C $T/x && mv $T/x/lib/firmware/ipw2*.fw $T/fw/; cp $T/x/usr/share/doc/firmware-ipw2x00/copyright $T/fw/ipw2x00.LICENSE 2>/dev/null;;
-    nvidia) : >$T/nessuno; apk --root $T/apk --initdb add >/dev/null 2>&1
-      apk --root $T/apk --keys-dir /usr/share/nexus/chiavi --repositories-file $T/nessuno --repository ${fonte:-https://dl-cdn.alpinelinux.org/alpine/v3.25/main} --no-cache fetch -q -o $T/p linux-firmware-nvidia >$T/log 2>&1 || { grep -qiE "untrusted|bad signature|integrity" $T/log && male "Il file era rovinato e non l'ho usato: riprova"; male "Non riesco: controlla Internet e la data del PC"; }
-      tar xzf $T/p/linux-firmware-nvidia-*.apk -C $T/x 2>/dev/null; mv $T/x/lib/firmware/nvidia $T/fw/ 2>/dev/null || mv $T/x/usr/lib/firmware/nvidia $T/fw/
-      find $T/fw -type l -name '*.zst' | while read -r l; do m=$(readlink $l); ln -sf ${m%.zst} ${l%.zst}; unlink $l; done; find $T/fw -type f -name '*.zst' -exec zstd -q -d --rm {} +;;
+    nvidia) pacchetto linux-firmware-nvidia;;
     *) male "Non conosco questo driver.";;
   esac
-  ( cd $T/fw && find . ! -type d | sed 's#^\./##' ) >$T/file; [ "$(wc -l <$T/file)" -ge 5 ] || male "Il file scaricato non si apre: riprova"
-  mkdir -p $D/firmware && cp -a $T/fw/. $D/firmware/ && sync && mv $T/file $D/$id.file || male "Non riesco a scrivere sul disco."
-  attiva; [ $id = nvidia ] || for m in $(campo $id 6); do [ -d /sys/module/$m ] && modprobe -r $m 2>/dev/null && modprobe $m; done   # la scheda riparte con il suo driver
+  metti $id; attiva; [ $id = nvidia ] || for m in $(campo $id 6); do [ -d /sys/module/$m ] && modprobe -r $m 2>/dev/null && modprobe $m; done   # la scheda riparte con il suo driver
 }
 togli() {
   [ -f "$D/$id.file" ] || return
@@ -59,6 +88,7 @@ id=$2
 case $1 in
   attiva) for t in "$D"/lavoro.*; do [ -d "$t" ] && rm -rf "${t:?}"; done; attiva;;   # (un lavoro rimasto a meta' per una corrente saltata)
   elenco) elenco;;
+  automatico) ha64 && automatico;;
   scarica|togli) case $id in ''|*[!a-z0-9]*) exit 1;; esac; case $(campo "$id" 4) in scarica) ;; scarica64) ha64 || exit 1;; *) exit 1;; esac; mkdir -p $D
     mkdir $R/driver-blocco 2>/dev/null || exit 1; rm -f "${R:?}/driver-errore-${id:?}"; if [ $1 = scarica ]; then echo $id >$R/driver-corso; elenco; ( scarica ); else togli; fi; rm -f "${R:?}/driver-corso"; rmdir $R/driver-blocco; elenco;;
 esac

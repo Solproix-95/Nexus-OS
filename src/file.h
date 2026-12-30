@@ -22,6 +22,8 @@ const char *scrivi_sicuro(const char *percorso, const char *t, size_t n);     //
 char *leggi_tutto(const char *percorso, size_t max, size_t *n, const char **errore);
 const char *casa(const char *sotto, char *b, size_t n);      // ~/Documenti e simili
 const char *cestino_file(void);
+void nome_utente(char *b, size_t n);                         // come si chiama chi usa il PC (vuoto se non l'ha detto)
+void nome_utente_salva(const char *nome);
 void peso_umano(long long b, char *t, size_t n);
 const char *spiega(int e);                                   // un errore del sistema detto in parole semplici
 bool finisce(const char *nome, const char *const *est);      // ha una di queste estensioni?

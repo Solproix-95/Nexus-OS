@@ -207,3 +207,7 @@ bool e_immagine(const char *n) { static const char *const e[] = {"png", "jpg", "
 bool e_testo(const char *n) { static const char *const e[] = {"txt", "md", "log", "csv", "ini", "conf", "json", "xml", "html", "css", "js", "ts", "c", "h", "py", "sh", "bat", "rs", "yml", "yaml", "nfo", "srt", NULL}; return finisce(n, e); }
 bool e_windows(const char *n) { static const char *const e[] = {"exe", "msi", NULL}; return finisce(n, e); }
 bool sembra_testo(const char *p) { char b[4096]; int d = open(p, O_RDONLY | O_CLOEXEC | O_NONBLOCK); if (d < 0) return false; ssize_t n = read(d, b, sizeof b); close(d); return n >= 0 && !memchr(b, 0, n); }
+
+// ---------------------------------------------------------------- il nome di chi usa il PC (schermata d'entrata, Start, Impostazioni)
+void nome_utente(char *b, size_t n) { char p[600]; b[0] = 0; FILE *f = fopen(nx_config("nome", p, sizeof p), "r"); if (f) { if (fgets(b, n, f)) b[strcspn(b, "\n")] = 0; else b[0] = 0; fclose(f); } }
+void nome_utente_salva(const char *t) { char b[128], p[600]; size_t k = 0; while (*t == ' ') t++; for (; *t && k < 60; t++) if ((unsigned char)*t >= 32 && *t != 127) b[k++] = *t; while (k && ((unsigned char)b[k - 1] & 0xC0) == 0x80 && *t) k--; while (k && b[k - 1] == ' ') k--; b[k] = 0; scrivi_sicuro(nx_config("nome", p, sizeof p), b, k); }

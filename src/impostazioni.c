@@ -1,6 +1,7 @@
 // Impostazioni: aspetto, sfondo, schermo, tastiera, informazioni sul PC.
 #define _GNU_SOURCE
 #include "file.h"
+#include "negozio.h"
 #include "sfondo.h"
 #include <X11/extensions/Xrandr.h>
 #include <fcntl.h>
@@ -11,8 +12,8 @@
 #include <time.h>
 #include <unistd.h>
 static Fin *f; static int pagina; static Scorri s; static cairo_surface_t *mini[N_TINTE]; static char scelta[PATH_MAX + 8]; static Elem *foto; static int n_foto; static cairo_surface_t *mini_foto[24];
-static const struct { const char *nome, *ico; } PAG[] = {{"Rete", "wifi"}, {"Driver", "scheda"}, {"Suono", "volume"}, {"Aspetto", "sole"}, {"Sfondo", "immagine"}, {"Schermo", "pc"}, {"Tastiera", "tastiera"}, {"Data e ora", "orologio"}, {"Installa e aggiorna", "disco"}, {"Pulizia", "cestino"}, {"Informazioni", "info"}};
-#define N_PAG 11
+static const struct { const char *nome, *ico; } PAG[] = {{"Rete", "wifi"}, {"Driver", "scheda"}, {"Suono", "volume"}, {"Aspetto", "sole"}, {"Sfondo", "immagine"}, {"Schermo", "pc"}, {"Tastiera", "tastiera"}, {"Data e ora", "orologio"}, {"Installa e aggiorna", "disco"}, {"Pulizia", "cestino"}, {"Informazioni", "info"}, {"Utente", "persona"}};
+#define N_PAG 12
 
 // ---------------------------------------------------------------- schermo: le misure che lo schermo sa fare
 static XRRScreenConfiguration *conf; static XRRScreenSize *mis; static int n_mis; static Rotation giro_; static SizeID ora_, prima_; static double torna_a;
@@ -133,7 +134,7 @@ static void rete_(double x, double y, double l) {
 // ---------------------------------------------------------------- driver: quelli che si scaricano e quelli gia' dentro (il lavoro lo fa radice/usr/share/nexus/driver)
 static double alto_driver = 400;
 static void driver_(double x, double y, double l) {
-  double y0 = y; titolo("Driver", "Quasi tutti sono già nel sistema. Quelli che mancano li scarichi da qui, se ti servono: restano anche dopo gli aggiornamenti.", &y, x, l); char r[500], t[300]; int n = 0; bool occupato = false;
+  double y0 = y; titolo("Driver", negozio(NULL) ? "Nexus controlla sempre le schede di questo PC: se manca un driver lo scarica da solo, appena c'è Internet. Da qui puoi anche farlo tu." : "Quasi tutti sono già nel sistema. Quelli che mancano li scarichi da qui, se ti servono: restano anche dopo gli aggiornamenti.", &y, x, l); char r[500], t[300]; int n = 0; bool occupato = false;
   FILE *g = fopen("/run/nexus/driver-corso", "r"); if (g) { occupato = true; fclose(g); }
   for (int giro = 0; giro < 2; giro++) {
     if (giro) y += 14; scrivi_in(f, FORTE, 15, (Rett){x, y, l, 24}, SINISTRA, T.testo, giro ? "Già dentro" : "Da scaricare"); y += 34; if (!(g = fopen("/run/nexus/driver", "r"))) break;
@@ -200,15 +201,25 @@ static void pulizia(double x, double y, double l) {
     if (tasto_spento(f, (Rett){x + l - 36, y + 7, 34, 34}, "cestino", NULL, PIATTO, pul_lavora)) { char *v[] = {grandi[i].p}; pul_lavora = operazione(CESTINA, v, 1, NULL, pul_fatto, NULL); return; } y += 48;
   }
 }
+// ---------------------------------------------------------------- il nome che si vede quando si entra
+static bool utente_letto;
+static void utente(double x, double y, double l) {
+  static Campo c; static char ora[128]; if (!utente_letto) { utente_letto = true; nome_utente(ora, sizeof ora); campo_metti(&c, ora); }
+  titolo("Utente", "Il tuo nome si vede quando accendi il PC e nel menu Start.", &y, x, l); riemp(f, (Rett){x, y, 72, 72}, 36, velo(T.testo, 0.1)); contorno(f, (Rett){x, y, 72, 72}, 36, velo(T.testo, 0.25), 1); char z[12]; snprintf(z, sizeof z, "%.*s", c.t[0] ? u8_avanti(c.t, 0, strlen(c.t)) : 0, c.t); if (z[0] >= 'a' && z[0] <= 'z') z[0] -= 32;
+  if (z[0]) scrivi_in(f, TITOLI, 31, (Rett){x, y, 72, 72}, CENTRO, T.testo, z); else icona(f, "persona", x + 20, y + 20, 32, T.testo);
+  scrivi_in(f, MEDIO, 13.5, (Rett){x + 90, y + 2, l - 90, 22}, SINISTRA, T.tenue, "Il tuo nome"); double w = fmin(280, l - 90 - 100); campo(f, (Rett){x + 90, y + 28, w, 38}, &c, "Come ti chiami?", NULL); bool cambiato = strcmp(c.t, ora);
+  if (tasto_spento(f, (Rett){x + 90 + w + 10, y + 28, 84, 38}, NULL, "Salva", PIENO, !cambiato) || (cambiato && f->prova && f->fuoco == &c && premuto(f, XK_Return, 0))) { nome_utente_salva(c.t); nome_utente(ora, sizeof ora); campo_metti(&c, ora); avvisa(f, ora[0] ? "Fatto. Ciao, %s!" : "Fatto", ora); }
+}
+static void vai_a(int i) { if (i < 0 || i >= N_PAG) return; pagina = i; s.y = 0; if (i == 1) comanda("driver-elenco\n"); if (i == 4) foto_leggi(); if (i == 9) pul_vista = false; if (i == N_PAG - 1) utente_letto = false; if (i == 5) schermo_leggi(); f->fuoco = NULL; }
 static void disegna(Fin *x) {
   bool st = f->l < 600; double lat = st ? 56 : 200; fondo(f, (Rett){0, 0, f->l, f->a}, FONDO); fondo(f, (Rett){0, 0, lat, f->a}, LATO); riemp(f, (Rett){lat - 1, 0, 1, f->a}, 0, T.bordo);
-  for (int i = 0; i < N_PAG; i++) { Rett r = {8, 14 + i * 40, lat - 16, 36}; bool sc = pagina == i; if (sc) { prescelto(f, r, 9); } else if (sopra(f, r)) riemp(f, r, 9, velo(T.testo, 0.06)); icona(f, PAG[i].ico, r.x + 11, r.y + 9, 18, sc ? T.testo : T.tenue); if (!st) scrivi_in(f, sc ? MEDIO : SANS, 14, (Rett){r.x + 40, r.y, r.l - 46, 36}, SINISTRA, T.testo, PAG[i].nome); if (cliccato(f, r)) { pagina = i; s.y = 0; if (i == 1) comanda("driver-elenco\n"); if (i == 4) foto_leggi(); if (i == 9) pul_vista = false; if (i == 5) schermo_leggi(); f->fuoco = NULL; } }
-  double l = fmin(620, f->l - lat - 56), xx = lat + 28; static double alto[N_PAG] = {400, 400, 420, 540, 600, 400, 1470, 430, 640, 760, 552}; alto[0] = alto_rete; alto[1] = alto_driver; Rett z = {lat, 0, f->l - lat, f->a}; scorrevole(f, z, &s, alto[pagina]); taglia(f, z); double y = 22 - s.y, h;
-  switch (pagina) { case 0: rete_(xx, y, l); break; case 1: driver_(xx, y, l); break; case 2: suono_(xx, y, l); break; case 3: aspetto(xx, y, l); break; case 4: h = sfondo(xx, y, l) + 22; if (h != alto[4]) { alto[4] = h; } break; case 5: h = schermo_(xx, y, l); if (h > 0) alto[5] = h + 22; break; case 6: tastiera(xx, y, l); break; case 7: data_ora(xx, y, l); break; case 8: installa(xx, y, l); break; case 9: pulizia(xx, y, l); break; default: info(xx, y, l); } ritaglio_fine(f);
+  for (int i = 0; i < N_PAG; i++) { Rett r = {8, 14 + i * 40, lat - 16, 36}; bool sc = pagina == i; if (sc) { prescelto(f, r, 9); } else if (sopra(f, r)) riemp(f, r, 9, velo(T.testo, 0.06)); icona(f, PAG[i].ico, r.x + 11, r.y + 9, 18, sc ? T.testo : T.tenue); if (!st) scrivi_in(f, sc ? MEDIO : SANS, 14, (Rett){r.x + 40, r.y, r.l - 46, 36}, SINISTRA, T.testo, PAG[i].nome); if (cliccato(f, r)) vai_a(i); }
+  double l = fmin(620, f->l - lat - 56), xx = lat + 28; static double alto[N_PAG] = {400, 400, 420, 540, 600, 400, 1470, 430, 640, 760, 552, 360}; alto[0] = alto_rete; alto[1] = alto_driver; Rett z = {lat, 0, f->l - lat, f->a}; scorrevole(f, z, &s, alto[pagina]); taglia(f, z); double y = 22 - s.y, h;
+  switch (pagina) { case 0: rete_(xx, y, l); break; case 1: driver_(xx, y, l); break; case 2: suono_(xx, y, l); break; case 3: aspetto(xx, y, l); break; case 4: h = sfondo(xx, y, l) + 22; if (h != alto[4]) { alto[4] = h; } break; case 5: h = schermo_(xx, y, l); if (h > 0) alto[5] = h + 22; break; case 6: tastiera(xx, y, l); break; case 7: data_ora(xx, y, l); break; case 8: installa(xx, y, l); break; case 9: pulizia(xx, y, l); break; case 10: info(xx, y, l); break; default: utente(xx, y, l); } ritaglio_fine(f);
 }
 static void tema_nuovo(void) { sfondo_leggi(scelta, sizeof scelta); sfondi_rifai(); }
 static void aggiorna(void *d) { if (pagina >= 7 || pagina < 3) f->sporca = true; }
 int impostazioni(const char *quale) {
-  char p[600]; FILE *g = fopen(nx_config("tastiera", p, sizeof p), "r"); if (g) { if (fscanf(g, "%15s", tast) < 1) strcpy(tast, "it"); fclose(g); } pagina = 3; static const char *const COD[] = {"rete", "driver", "suono", "aspetto", "sfondo", "schermo", "tastiera", "data", "installa", "pulizia", "info"}; for (int i = 0; quale && i < N_PAG; i++) if (!strcmp(quale, COD[i])) pagina = i; if (pagina < 0 || pagina >= N_PAG) pagina = 0;
-  f = fin_nuova("Impostazioni", "impostazioni", 780, 560, NORMALE, disegna, NULL); nx_tema_cambiato = tema_nuovo; tema_nuovo(); foto_leggi(); schermo_leggi(); nx_ogni(500, ogni_secondo, NULL); nx_ogni(1500, aggiorna, NULL); fin_mostra(f, true); nx_ciclo(); return 0;
+  char p[600]; FILE *g = fopen(nx_config("tastiera", p, sizeof p), "r"); if (g) { if (fscanf(g, "%15s", tast) < 1) strcpy(tast, "it"); fclose(g); } pagina = 3; static const char *const COD[] = {"rete", "driver", "suono", "aspetto", "sfondo", "schermo", "tastiera", "data", "installa", "pulizia", "info", "utente"}; for (int i = 0; quale && i < N_PAG; i++) if (!strcmp(quale, COD[i])) pagina = i; if (nx_unico("impostazioni", quale ? pagina : -1)) return 0; if (pagina < 0 || pagina >= N_PAG) pagina = 0;
+  f = fin_nuova("Impostazioni", "impostazioni", 780, 560, NORMALE, disegna, NULL); nx_unico_sono(f, "impostazioni", vai_a); nx_tema_cambiato = tema_nuovo; tema_nuovo(); foto_leggi(); schermo_leggi(); nx_ogni(500, ogni_secondo, NULL); nx_ogni(1500, aggiorna, NULL); fin_mostra(f, true); nx_ciclo(); return 0;
 }

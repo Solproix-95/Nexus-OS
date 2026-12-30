@@ -113,4 +113,5 @@ static void disegna(Fin *x) {
   if (premuto(f, XK_Tab, ControlMask)) { pagina = (pagina + 1) % 3; s.y = 0; } Rett z = {lat, 0, f->l - lat, f->a}; if (pagina == 0) pag_processi(z); else if (pagina == 1) pag_prestazioni(z); else pag_componenti(z);
 }
 static void rileggi_componenti(void *d) { static time_t t; struct stat st; if (!stat("/run/nexus/componenti", &st) && st.st_mtime != t) { t = st.st_mtime; free(elenco); elenco = NULL; f->sporca = true; } }
-int attivita(const char *quale_) { if (quale_) pagina = atoi(quale_) % 3; f = fin_nuova("Gestione attività", "attivita", 840, 560, NORMALE, disegna, NULL); misura(NULL); nx_ogni(1000, misura, NULL); nx_ogni(1500, rileggi_componenti, NULL); fin_mostra(f, true); nx_ciclo(); return 0; }
+static void vai_a(int i) { pagina = i % 3; }
+int attivita(const char *quale_) { if (nx_unico("attivita", quale_ ? atoi(quale_) : -1)) return 0; if (quale_) pagina = atoi(quale_) % 3; f = fin_nuova("Gestione attività", "attivita", 840, 560, NORMALE, disegna, NULL); nx_unico_sono(f, "attivita", vai_a); misura(NULL); nx_ogni(1000, misura, NULL); nx_ogni(1500, rileggi_componenti, NULL); fin_mostra(f, true); nx_ciclo(); return 0; }

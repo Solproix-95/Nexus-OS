@@ -65,6 +65,9 @@ extern void (*nx_dopo)(void);             // la usa il guscio: dopo ogni giro, p
 extern void (*nx_tema_cambiato)(void);
 
 bool nx_apri(void);
+// Programmi che si aprono una volta sola. Da chiamare prima di fin_nuova: vero = ce n'e' gia' uno aperto, l'ho portato davanti (alla pagina k, se k >= 0) e questo si chiude.
+bool nx_unico(const char *nome, int k);
+void nx_unico_sono(Fin *f, const char *nome, void (*pagina)(int));   // dopo fin_nuova: d'ora in poi quello aperto sono io
 void nx_ciclo(void);
 void nx_fd(int fd, void (*fa)(void *), void *dati);
 int nx_ogni(int ms, void (*fa)(void *), void *dati);     // un orologio che si ripete; torna il suo numero

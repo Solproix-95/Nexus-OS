@@ -45,11 +45,11 @@ static void pagina_pc(Rett z) {
   y += (6 + col - 1) / col * 74 + 10; scrivi_in(f, FORTE, 15, (Rett){z.x + 16, y, 300, 26}, SINISTRA, T.testo, "Dischi"); y += 34;
   for (int i = -1; i < n_dischi; i++) {
     Disco *d = i >= 0 ? &dischi[i] : NULL; Rett r = {z.x + 14 + (i + 1) % col * (lw + 10), y + (i + 1) / col * 104, lw, 94}; bool s = sopra(f, r); riemp(f, r, 12, velo(T.testo, s ? 0.09 : 0.045)); contorno(f, r, 12, velo(T.testo, 0.11), 1);
-    icona(f, d && d->chiavetta ? "salva" : "disco", r.x + 14, r.y + 14, 24, T.testo); scrivi_in(f, MEDIO, 14, (Rett){r.x + 50, r.y + 8, r.l - 60, 20}, SINISTRA, T.testo, d ? d->nome : "I miei file"); const char *m = d ? d->dove : casa("", c, sizeof c); struct statvfs q;
-    if (*m && !statvfs(m, &q) && q.f_blocks) { long long tot = (long long)q.f_blocks * q.f_frsize, lib = (long long)q.f_bavail * q.f_frsize; peso_umano(lib, a, sizeof a); peso_umano(tot, b, sizeof b); snprintf(t, sizeof t, "%s liberi su %s", a, b); barra_uso((Rett){r.x + 14, r.y + 70, r.l - 28, 7}, 1 - (double)lib / tot); }
+    bool cd = d && !strncmp(d->dev, "sr", 2), esp = d && d->chiavetta && d->dove[0]; icona(f, cd ? "cd" : d && d->chiavetta ? "salva" : "disco", r.x + 14, r.y + 14, 24, T.testo); scrivi_in(f, MEDIO, 14, (Rett){r.x + 50, r.y + 8, r.l - (esp ? 130 : 60), 20}, SINISTRA, T.testo, d ? d->nome : "I miei file"); const char *m = d ? d->dove : casa("", c, sizeof c); struct statvfs q;
+    if (cd) { peso_umano(d->peso, a, sizeof a); snprintf(t, sizeof t, "CD · %s · si può solo leggere", a); } else if (*m && !statvfs(m, &q) && q.f_blocks) { long long tot = (long long)q.f_blocks * q.f_frsize, lib = (long long)q.f_bavail * q.f_frsize; peso_umano(lib, a, sizeof a); peso_umano(tot, b, sizeof b); snprintf(t, sizeof t, "%s liberi su %s", a, b); barra_uso((Rett){r.x + 14, r.y + 70, r.l - 28, 7}, 1 - (double)lib / tot); }
     else if (d) { peso_umano(d->peso, a, sizeof a); snprintf(t, sizeof t, "%s · clicca per aprirlo", a); } else snprintf(t, sizeof t, " ");
     scrivi_in(f, SANS, 12.5, (Rett){r.x + 50, r.y + 28, r.l - 60, 20}, SINISTRA, T.tenue, t);
-    if (d && d->chiavetta && d->dove[0]) { Rett e = {r.x + r.l - 74, r.y + 40, 62, 24}; if (tasto(f, e, NULL, "Espelli", CONTORNO)) { snprintf(t, sizeof t, "smonta %s\n", d->dev); comanda(t); avvisa(f, "Ora puoi togliere la chiavetta"); continue; } }
+    if (d && d->chiavetta && d->dove[0]) { Rett e = {r.x + r.l - 72, r.y + 6, 62, 24}; if (tasto(f, e, NULL, "Espelli", CONTORNO)) { snprintf(t, sizeof t, "smonta %s\n", d->dev); comanda(t); avvisa(f, cd ? "Prendi il CD dal lettore" : "Ora puoi togliere la chiavetta"); continue; } }
     if (cliccato(f, r)) { if (d) apri_disco(d); else vai(casa("", c, sizeof c), true); ritaglio_fine(f); return; }
   }
   ritaglio_fine(f);

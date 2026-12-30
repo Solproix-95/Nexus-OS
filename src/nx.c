@@ -612,6 +612,7 @@ static void prova(Fin *f) {
   if (memcmp(&f->caldo, &f->caldo_prima, sizeof(Rett))) { if (f->pezzi && !f->sopra_attivo) { sporca_zona(f, f->caldo_prima); sporca_zona(f, f->caldo); } else f->sporca = true; f->caldo_prima = f->caldo; }
   if (f->cursore != f->cursore_prima) { f->cursore_prima = f->cursore; XDefineCursor(dpy, f->x, nx_cursore(f->cursore)); }
 }
+static void (*unico_pagina)(int);
 static void evento(XEvent *e) {
   if (e->type == MappingNotify) { XRefreshKeyboardMapping(&e->xmapping); return; }
   if (e->type == PropertyNotify && e->xproperty.window == radice && e->xproperty.atom == A_ASPETTO) { double prima_ = nx_scala; tema_carica(); for (int i = 0; i < n_fin; i++) { if (nx_scala != prima_) fin_memoria(finestre[i]); finestre[i]->sporca = true; } if (nx_tema_cambiato) nx_tema_cambiato(); }
@@ -632,11 +633,18 @@ static void evento(XEvent *e) {
     case ButtonRelease: if (e->xbutton.button != 1) return; f->mx = e->xbutton.x / nx_scala; f->my = e->xbutton.y / nx_scala; f->mod = e->xbutton.state; f->su = true; f->sporca = true; prova(f); if (f->morta) return; f->su = false; f->premuto = false; break;
     case KeyPress: { Status s; KeySym q = 0; int n; if (ic[k]) n = Xutf8LookupString(ic[k], &e->xkey, f->testo, sizeof f->testo - 1, &q, &s); else n = XLookupString(&e->xkey, f->testo, sizeof f->testo - 1, &q, NULL); f->testo[n > 0 ? n : 0] = 0; f->tasto = q ? q : (n > 0 ? XK_VoidSymbol : 0); f->mod = e->xkey.state; if (!f->tasto) return; f->sporca = true; break; }
     case FocusIn: if (ic[k]) XSetICFocus(ic[k]); return;
-    case ClientMessage: if (e->xclient.message_type == A_PROTOCOLLI && (Atom)e->xclient.data.l[0] == A_CHIUDI && (!f->chiudi || f->chiudi(f))) f->morta = true; return;
+    case ClientMessage: if (e->xclient.message_type == XInternAtom(dpy, "_NEXUS_PAGINA", False)) { if (unico_pagina) { unico_pagina(e->xclient.data.l[0]); f->sporca = true; } return; } if (e->xclient.message_type == A_PROTOCOLLI && (Atom)e->xclient.data.l[0] == A_CHIUDI && (!f->chiudi || f->chiudi(f))) f->morta = true; return;
     default: return;
   }
   prova(f);
 }
+static Atom unico_atomo(const char *n) { char t[60]; snprintf(t, sizeof t, "_NEXUS_UNICO_%s", n); return XInternAtom(dpy, t, False); }
+static void (*unico_pagina)(int);
+bool nx_unico(const char *n, int k) {
+  Window w = XGetSelectionOwner(dpy, unico_atomo(n)); if (!w) return false; XEvent e = {.xclient = {.type = ClientMessage, .window = w, .message_type = XInternAtom(dpy, "_NEXUS_PAGINA", False), .format = 32, .data.l = {k}}}; if (k >= 0) XSendEvent(dpy, w, False, NoEventMask, &e);
+  e.xclient.message_type = XInternAtom(dpy, "_NET_ACTIVE_WINDOW", False); XSendEvent(dpy, radice, False, SubstructureRedirectMask | SubstructureNotifyMask, &e); XSync(dpy, False); return true;
+}
+void nx_unico_sono(Fin *f, const char *n, void (*pagina)(int)) { unico_pagina = pagina; XSetSelectionOwner(dpy, unico_atomo(n), f->x, CurrentTime); }
 void nx_ciclo(void) {
   double avvisi = 0;
   while (!nx_fine) {

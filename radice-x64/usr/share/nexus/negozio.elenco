@@ -1,0 +1,22 @@
+# Le app del Nexus Store, prese da Flathub. Per aggiungerne una: una riga qui e la sua icona in negozio.icone/<codice>.png
+# codice|nome|a cosa serve|categoria|MB|nome della sua finestra
+com.valvesoftware.Steam|Steam|I tuoi giochi, anche quelli per Windows|Giochi|40|steam
+com.heroicgameslauncher.hgl|Heroic|Giochi di Epic Games, GOG e Amazon|Giochi|325|heroic
+org.prismlauncher.PrismLauncher|Prism Launcher|Minecraft con mod e più versioni|Giochi|45|prismlauncher
+com.usebottles.bottles|Bottles|Fa girare i programmi di Windows (.exe)|Giochi|195|bottles
+org.videolan.VLC|VLC|Apre qualsiasi video e musica|Musica e video|60|vlc
+com.spotify.Client|Spotify|Musica e podcast|Musica e video|160|spotify
+com.obsproject.Studio|OBS Studio|Registra lo schermo e fa le dirette|Musica e video|230|obs
+org.audacityteam.Audacity|Audacity|Registra e modifica l'audio|Musica e video|50|audacity
+org.kde.kdenlive|Kdenlive|Monta i tuoi video|Musica e video|110|kdenlive
+com.discordapp.Discord|Discord|Chat, voce e video con gli amici|Internet|255|discord
+org.telegram.desktop|Telegram|Messaggi|Internet|130|telegram
+com.google.Chrome|Google Chrome|Il browser di Google|Internet|160|google-chrome
+org.mozilla.Thunderbird|Thunderbird|La posta elettronica|Internet|110|thunderbird
+org.qbittorrent.qBittorrent|qBittorrent|Scarica i torrent|Internet|16|qbittorrent
+org.libreoffice.LibreOffice|LibreOffice|Documenti, fogli di calcolo e presentazioni|Studio e lavoro|335|libreoffice
+com.visualstudio.code|Visual Studio Code|Per programmare|Studio e lavoro|270|code
+org.gimp.GIMP|GIMP|Ritocca foto e immagini|Grafica|100|gimp
+org.kde.krita|Krita|Disegno e pittura digitale|Grafica|270|krita
+org.inkscape.Inkscape|Inkscape|Loghi e disegni vettoriali|Grafica|100|inkscape
+org.blender.Blender|Blender|Modelli e animazioni 3D|Grafica|510|blender

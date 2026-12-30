@@ -1,0 +1,25 @@
+#!/bin/sh
+# Il Nexus Store: installa, apre e toglie le app di Flathub. Gira come l'utente, e le app stanno nella sua cartella (~/.local/share/flatpak).
+#   negozio installa <codice>     negozio togli <codice>     negozio apri <codice>
+# Accetta solo i codici che stanno in negozio.elenco. A che punto e' lo scrive in /tmp/.nexus-negozio/stato: codice|cosa fa|MB scaricati, oppure codice|errore|perche'
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin LANG=it_IT.UTF-8 XDG_RUNTIME_DIR=/run/nexus/utente XCURSOR_THEME=default XCURSOR_SIZE=24 XDG_DATA_DIRS=/usr/local/share:/usr/share
+L=/usr/share/nexus/negozio.elenco; T=/tmp/.nexus-negozio; id=$2; grep -v '^#' $L | cut -d'|' -f1 | grep -qxF -- "$id" || exit 1; mkdir -p $T
+dici() { echo "$*" >$T/stato.n; mv $T/stato.n $T/stato; }
+liberi() { df -m $HOME | awk 'END{print $4}'; }
+case $1 in
+  installa)
+    mkdir $T/blocco 2>/dev/null || exit 1; trap 'rmdir $T/blocco' EXIT; dici "$id|installa|0"
+    if grep -q temporanea /run/nexus/memoria 2>/dev/null; then dici "$id|errore|Prima installa Nexus OS sul disco: adesso i file stanno solo in memoria."; exit 1; fi
+    [ "$(liberi)" -gt 6000 ] || { dici "$id|errore|Servono almeno 6 GB liberi sul disco."; exit 1; }
+    flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo 2>$T/registro || { dici "$id|errore|Non riesco a collegarmi: controlla Internet e la data del PC."; exit 1; }
+    prima=$(liberi); flatpak install --user -y --noninteractive flathub "$id" >>$T/registro 2>&1 & p=$!
+    while kill -0 $p 2>/dev/null; do sleep 2; m=$((prima - $(liberi))); [ $m -lt 0 ] && m=0; dici "$id|installa|$m"; done
+    if wait $p; then dici "$id|fatto|"; else dici "$id|errore|Non ci sono riuscito: controlla Internet e riprova. Riparte da dove era arrivato."; fi;;
+  togli)
+    mkdir $T/blocco 2>/dev/null || exit 1; trap 'rmdir $T/blocco' EXIT; dici "$id|togli|"
+    if flatpak uninstall --user -y --noninteractive "$id" >$T/registro 2>&1; then flatpak uninstall --user -y --noninteractive --unused >>$T/registro 2>&1; dici "$id|tolto|"; else dici "$id|errore|Chiudi l'app e riprova."; fi;;
+  apri)
+    # Le app parlano con PulseAudio, il sistema con ALSA: PulseAudio fa da ponte e si spegne da solo quando non serve
+    pulseaudio --check 2>/dev/null || pulseaudio -n --daemonize=yes --exit-idle-time=120 --disallow-exit=no -L "module-native-protocol-unix" -L "module-alsa-sink device=default" -L "module-alsa-source device=default" >/dev/null 2>&1 || pulseaudio -n --daemonize=yes --exit-idle-time=120 -L "module-native-protocol-unix" -L "module-alsa-sink device=default" >/dev/null 2>&1
+    exec dbus-run-session -- flatpak run "$id" >$T/app-$id.log 2>&1;;
+esac

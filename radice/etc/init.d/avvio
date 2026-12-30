@@ -2,7 +2,7 @@
 # Prepara il sistema: memoria compressa, dispositivi, cartelle dell'utente.
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin TZ=CET-1CEST,M3.5.0,M10.5.0/3
 mkdir -p /dev/pts /dev/shm /run/nexus; mount -t devpts devpts /dev/pts; mount -t tmpfs -o mode=1777,nosuid,nodev shm /dev/shm; mount -t tmpfs -o mode=1777,nosuid,nodev,size=30% tmp /tmp
-hostname nexus; mkdir -p /var/lib/dbus; head -c16 /dev/urandom | hexdump -v -e '1/1 "%02x"' >/etc/machine-id; echo >>/etc/machine-id   # diverso a ogni accensione: non serve a riconoscere il PC
+hostname nexus; mkdir -p /var/lib/dbus; head -c16 /dev/urandom | hexdump -v -e '1/1 "%02x"' >/etc/machine-id; echo >>/etc/machine-id; [ "$(uname -m)" = x86_64 ] && { [ -s /home/.macchina ] || cp /etc/machine-id /home/.macchina; cp /home/.macchina /etc/machine-id; }   # diverso a ogni accensione: non serve a riconoscere il PC (a 64 bit resta uguale: se no Steam chiede il codice ogni volta)
 echo 0 >/proc/sys/kernel/printk 2>/dev/null
 # zram: meta' della RAM diventa uno scambio compresso (con LZ4 vale circa il doppio). Su 1 GB e' come averne quasi 1,5.
 if [ -e /sys/block/zram0 ]; then echo lz4 >/sys/block/zram0/comp_algorithm; kb=$(awk '/MemTotal/{print $2}' /proc/meminfo); echo $((kb / 2))K >/sys/block/zram0/disksize && mkswap /dev/zram0 >/dev/null && swapon -p 100 /dev/zram0; fi
@@ -15,6 +15,7 @@ v=$(sed 's/.*-//' /run/nexus/mezzo/nexus/versione 2>/dev/null); min=$(date -d "$
 u=$(cat /home/.ora 2>/dev/null); case $u in ''|*[!0-9]*) u=0;; esac; [ $u -gt $min ] && min=$u; [ $(($(date +%s) + 86400)) -lt $min ] && { date -s @$min >/dev/null; touch /run/nexus/ora-dubbia; }
 /usr/share/nexus/driver attiva   # i driver scaricati, prima che le schede chiedano il loro
 udevd --daemon 2>/dev/null || /sbin/udevd --daemon; udevadm trigger --action=add --type=subsystems; udevadm trigger --action=add --type=devices; udevadm settle --timeout=15
+if grep -q nexus.nvidia /proc/cmdline; then modprobe nouveau; ( sleep 45; F="/home/utente/Documenti/Prova scheda video.txt"; { cat /proc/cmdline; lsmod | grep -E 'nouveau|drm'; dmesg | grep -iE 'nouveau|drm|agp|ttm|fb0'; echo; cat /run/nexus/schermo.log; } >"$F" 2>&1; chown utente:utente "$F"; sync ) & fi   # il registro resta anche se non si e' visto niente
 C=/home/utente; nuova=; [ -d $C ] || nuova=si; mkdir -p $C; chown utente:utente $C; chmod 700 $C
 # Fino alla 0.1.2 il desktop era la cartella "Scrivania": quello che c'e' dentro passa in "Desktop", senza coprire niente.
 if [ -d $C/Scrivania ] && [ ! -L $C/Scrivania ]; then
@@ -23,7 +24,7 @@ fi
 for d in Desktop Documenti Immagini Musica Video Scaricati; do [ -d $C/$d ] || { mkdir -p $C/$d; chown utente:utente $C/$d; }; done
 for d in .cache .config .local; do [ -d $C/$d ] && [ "$(stat -c %u $C/$d)" = 0 ] && chown -R utente:utente $C/$d; done
 [ $nuova ] && { cp /usr/share/nexus/Benvenuto.txt $C/Desktop/; chown utente:utente $C/Desktop/Benvenuto.txt; }
-rm -f /run/nexus/comandi; mkfifo -m 620 /run/nexus/comandi; chown root:utente /run/nexus/comandi
+rm -f /run/nexus/comandi; mkdir -p -m 700 /run/nexus/utente; chown utente:utente /run/nexus/utente; mkfifo -m 620 /run/nexus/comandi; chown root:utente /run/nexus/comandi
 # Diagnosi: scrivendo "nexus.debug" nella riga di avvio, i registri escono sulla porta seriale (serve a chi sviluppa).
 if grep -q nexus.debug /proc/cmdline; then m=$(sed -n 's/.*nexus.schermo=\([0-9x]*\).*/\1/p' /proc/cmdline); [ "$m" ] && ( sleep 25; echo $m >/run/nexus/schermo-virtuale; chmod 644 /run/nexus/schermo-virtuale ) &
   ( n=0; while [ $n -lt 40 ]; do sleep 12; { echo "=== $n"; free -m; ps -o pid,user,vsz,rss,args 2>/dev/null | grep -v '\['; lsmod | head -12; tail -n 25 /run/nexus/schermo.log /run/nexus/desktop.log; cat /run/nexus/dischi /run/nexus/memoria /run/nexus/installazione; dmesg | tail -n 12; } >/dev/ttyS0 2>&1; n=$((n+1)); done ) & fi

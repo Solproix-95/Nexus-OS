@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "vista.h"
+#include "negozio.h"
 #include "sfondo.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -82,6 +83,7 @@ void icona_app(Fin *f, const char *app, double x, double y, double s) {
     static struct { int lato; cairo_surface_t *s; } m[6]; static cairo_surface_t *g; static bool provato; if (!provato) { provato = true; g = cairo_image_surface_create_from_png("/usr/lib/firefox-esr/browser/chrome/icons/default/default128.png"); if (cairo_surface_status(g)) g = NULL; }
     if (g) { int i = 0, l = px(s); while (i < 5 && m[i].s && m[i].lato != l) i++; if (!m[i].s || m[i].lato != l) { if (m[i].s) cairo_surface_destroy(m[i].s); m[i].lato = l; m[i].s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, l, l); cairo_t *c = cairo_create(m[i].s); double k = (double)l / cairo_image_surface_get_width(g); cairo_scale(c, k, k); cairo_set_source_surface(c, g, 0, 0); cairo_pattern_set_filter(cairo_get_source(c), CAIRO_FILTER_BEST); cairo_paint(c); cairo_destroy(c); } cairo_save(f->c); cairo_identity_matrix(f->c); cairo_set_source_surface(f->c, m[i].s, px(x), px(y)); cairo_paint(f->c); cairo_restore(f->c); return; }
   }
+  if (negozio_icona(f->c, app, x, y, s)) return;
   if (!strcmp(app, "esplora")) { Elem e = {.cartella = true}; icona_elem(f, "", &e, x, y, s); return; }
   cairo_t *c = f->c; cairo_save(c); cairo_translate(c, x, y); cairo_scale(c, s / 48, s / 48);
   if (!strcmp(app, "blocco")) {
@@ -90,7 +92,7 @@ void icona_app(Fin *f, const char *app, double x, double y, double s) {
     cairo_translate(c, 44, 24); cairo_rotate(c, M_PI / 4); sfuma(c, 0, 20, esa(0x57b8e8), esa(0x3a8fc0)); percorso_tondo(c, (Rett){-3.2, -3, 6.4, 21}, 1.5); cairo_fill(c); cairo_set_source_rgb(c, 0.95, 0.8, 0.6); cairo_move_to(c, -3.2, 18); cairo_line_to(c, 3.2, 18); cairo_line_to(c, 0, 25); cairo_close_path(c); cairo_fill(c);
   } else {
     sfuma(c, 4, 44, esa(0x4a4854), esa(0x2a2932)); percorso_tondo(c, (Rett){4, 4, 40, 40}, 5); cairo_fill(c);
-    if (!strcmp(app, "attivita")) { icona_cairo(c, "attivita", 11, 11, 26, esa(0xf1ede4), 2); } else if (!strcmp(app, "impostazioni")) icona_cairo(c, "impostazioni", 11, 11, 26, esa(0xf1ede4), 2); else { char b[8]; int n = u8_avanti(app, 0, strlen(app)); snprintf(b, sizeof b, "%.*s", n, app); if (b[0] >= 'a' && b[0] <= 'z') b[0] -= 32; scrivi_cairo(c, FORTE, 22, 24 - largo(FORTE, 22, b, -1) / 2, 32, esa(0xf1ede4), b, -1); }
+    if (!strcmp(app, "attivita")) { icona_cairo(c, "attivita", 11, 11, 26, esa(0xf1ede4), 2); } else if (!strcmp(app, "impostazioni")) icona_cairo(c, "impostazioni", 11, 11, 26, esa(0xf1ede4), 2); else if (!strcmp(app, "negozio")) icona_cairo(c, "scarica", 11, 11, 26, esa(0xf1ede4), 2); else { char b[8]; int n = u8_avanti(app, 0, strlen(app)); snprintf(b, sizeof b, "%.*s", n, app); if (b[0] >= 'a' && b[0] <= 'z') b[0] -= 32; scrivi_cairo(c, FORTE, 22, 24 - largo(FORTE, 22, b, -1) / 2, 32, esa(0xf1ede4), b, -1); }
   }
   cairo_restore(c);
 }

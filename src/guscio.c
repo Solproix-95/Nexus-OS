@@ -3,6 +3,7 @@
 // affiancarle), con ombre e angoli tondi. Come su Windows 11: icone al centro della barra, scrivania con i file.
 #include "sfondo.h"
 #include "vista.h"
+#include "negozio.h"
 #include <X11/XF86keysym.h>
 #include <X11/XKBlib.h>
 #include <X11/extensions/Xcomposite.h>
@@ -29,7 +30,7 @@ typedef struct Cli {     // una finestra aperta
 typedef struct { Window w; int x, y, l, a; bool vista_, argb; Pixmap pm; Picture pic; Damage dan; Visual *vis; Cli *c; } Strato;   // una finestra vista dal compositore
 
 static int SL, SA; static Fin *scriv, *barra, *start, *pop, *nota, *giostra; static char nota_testo[200]; static double nota_fine;
-static Fin *cursore_vol;
+static Fin *cursore_vol, *entrata;   // entrata: la schermata col nome, all'accensione
 static struct { bool aperta; Window v[60]; int n, k; } alt;   // Alt+Tab: le finestre in ordine d'uso e quella scelta
 static Pixmap tela_pm; static Picture vetro_pic; static Vista vista; static cairo_surface_t *carta; static char scelta[PATH_MAX + 8];
 static Cli *cli[60]; static int n_cli; static Cli *attiva; static unsigned long contatore; static Window supporto;
@@ -38,8 +39,8 @@ static Picture tela, schermata; static XserverRegion guasto; static bool c_e_gua
 enum { a_prot, a_chiudi, a_nome, a_utf8, a_attiva, a_lista, a_supp, a_wmsupp, a_stato, a_tipo, a_dialogo, a_fuoco };
 static struct { int tipo; Cli *c; int mx, my, x, y, l, a, lato; bool mosso; int aggancio; } tira;   // cosa sto trascinando: 1 sposta, 2 ridimensiona
 static Campo cerca; static char uscita; static double uscita_fine; static bool solo_super; static int cartello, cartello_chiuso;
-static const struct { const char *app, *nome; } APP[] = {{"esplora", "Gestione file"}, {"firefox", "Firefox"}, {"blocco", "Editor di testo"}, {"impostazioni", "Impostazioni"}, {"attivita", "Gestione attività"}};
-#define N_APP 5
+static const struct { const char *app, *nome; } APP[] = {{"esplora", "Gestione file"}, {"firefox", "Firefox"}, {"blocco", "Editor di testo"}, {"impostazioni", "Impostazioni"}, {"attivita", "Gestione attività"}, {"negozio", "Nexus Store"}};
+#define N_APP (negozio(NULL) ? 6 : 5)   // il negozio c'e' solo a 64 bit
 #define N_FISSI 4   // quelli sempre nella barra (Gestione attivita' sta solo in Start)
 
 // ---------------------------------------------------------------- compositore: mette insieme le finestre, solo dove e' cambiato qualcosa
@@ -117,7 +118,7 @@ static void componi(void) {
 
 // ---------------------------------------------------------------- finestre
 static void lista_agli_altri(void) { Window v[60]; for (int i = 0; i < n_cli; i++) v[i] = cli[i]->w; XChangeProperty(dpy, radice, A[a_lista], XA_WINDOW, 32, PropModeReplace, (unsigned char *)v, n_cli); }
-static void sopra_a_tutto(void) { XRaiseWindow(dpy, barra->x); if (attiva && attiva->pieno && !attiva->min) XRaiseWindow(dpy, attiva->cor); if (start->visibile) XRaiseWindow(dpy, start->x); if (nota->visibile) XRaiseWindow(dpy, nota->x); if (cursore_vol->visibile) XRaiseWindow(dpy, cursore_vol->x); if (giostra->visibile) XRaiseWindow(dpy, giostra->x); if (pop->visibile) XRaiseWindow(dpy, pop->x); ordine_nuovo = true; }
+static void sopra_a_tutto(void) { XRaiseWindow(dpy, barra->x); if (attiva && attiva->pieno && !attiva->min) XRaiseWindow(dpy, attiva->cor); if (start->visibile) XRaiseWindow(dpy, start->x); if (nota->visibile) XRaiseWindow(dpy, nota->x); if (cursore_vol->visibile) XRaiseWindow(dpy, cursore_vol->x); if (giostra->visibile) XRaiseWindow(dpy, giostra->x); if (pop->visibile) XRaiseWindow(dpy, pop->x); if (entrata && entrata->visibile) XRaiseWindow(dpy, entrata->x); ordine_nuovo = true; }
 // F11: per i nostri programmi lo gestiamo noi; Firefox ha il suo (nasconde anche le schede) e ce lo chiede con _NET_WM_STATE.
 static void presa_f11(bool si) { static int ora = -1; if (ora == si) return; ora = si; static const unsigned bl[] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask}; int k = XKeysymToKeycode(dpy, XK_F11); for (int i = 0; i < 4; i++) if (si) XGrabKey(dpy, k, bl[i], radice, False, GrabModeAsync, GrabModeAsync); else XUngrabKey(dpy, k, bl[i], radice); }
 static void fuoco(Cli *c) { presa_f11(!c || strcmp(c->classe, "firefox"));
@@ -213,6 +214,8 @@ static void vetro(Fin *f, Rett r, double raggio, double ox, double oy, Colore c,
 }
 // ---------------------------------------------------------------- barra in basso
 static Cli *finestre_di(const char *app, int *quante) { Cli *k = NULL; *quante = 0; for (int i = 0; i < n_cli; i++) if (!strcmp(cli[i]->classe, app)) { ++*quante; if (!k || cli[i]->usata > k->usata) k = cli[i]; } return k; }
+static void apri_start(bool si);
+static void apri_mia(const App *a) { char t[120]; apri_start(false); negozio_fa("apri", a); snprintf(t, sizeof t, "Apro %s… ci mette un po'", a->nome); avviso_breve(t); }
 static void apri_app(const char *app) { fin_mostra(start, false); if (!strcmp(app, "firefox")) { if (nx_firefox(NULL)) avviso_breve("Apro Firefox… ci mette un po'"); else avviso_breve("Firefox non va su questo processore: è troppo vecchio"); } else nx_nexus(app, NULL); }
 // Un menu che non appartiene a una finestra (tasto destro su Start, Alt+Spazio, piu' finestre dello stesso programma): sta in una finestrella sua.
 static void apri_pop(double x, double y, bool in_su, const Voce *v, int n, void (*fatto)(Fin *, int)) {
@@ -222,7 +225,8 @@ static void apri_pop(double x, double y, bool in_su, const Voce *v, int n, void 
 static void disegna_pop(Fin *f) { if (f->prova && !f->menu.aperto && f->visibile) { fin_mostra(f, false); if (!start->visibile) fuoco(attiva); } }
 static void scelta_finestra(Fin *f, int i) { if (i < n_cli) porta_su(cli[i]); }
 static char menu_nomi[60][80];
-static void apri_start(bool si) { if (si == start->visibile) return; if (si) { campo_metti(&cerca, ""); start->fuoco = &cerca; } fin_mostra(start, si); if (si) { sopra_a_tutto(); XSetInputFocus(dpy, start->x, RevertToPointerRoot, CurrentTime); } else fuoco(attiva); barra->sporca = true; }
+static void avviso_breve(const char *t); static void apri_mia(const App *a); static char start_nome[128]; static int n_mie; static const App *mie[6];   // le app prese dallo Store, per Start
+static void apri_start(bool si) { if (si == start->visibile) return; if (si) { nome_utente(start_nome, sizeof start_nome); const App *v; int n = negozio(&v); n_mie = 0; for (int i = 0; i < n && n_mie < 6; i++) if (negozio_ha(&v[i])) mie[n_mie++] = &v[i]; int as = fmin(px(n_mie ? 650 : 540), SA - BH - 8); fin_sposta(start, (SL - px(620)) / 2, SA - BH - as, px(620), as); campo_metti(&cerca, ""); start->fuoco = &cerca; } fin_mostra(start, si); if (si) { sopra_a_tutto(); XSetInputFocus(dpy, start->x, RevertToPointerRoot, CurrentTime); } else fuoco(attiva); barra->sporca = true; }
 static void leggi_num(const char *p, char *b, size_t n) { FILE *f = fopen(p, "r"); *b = 0; if (f) { if (fgets(b, n, f)) b[strcspn(b, "\n")] = 0; fclose(f); } }
 static void mostra_scrivania(void) { static bool giu; bool aperte = piu_recente(NULL) != NULL; if (aperte) { for (int i = 0; i < n_cli; i++) if (!cli[i]->min) { cli[i]->min = true; XUnmapWindow(dpy, cli[i]->cor); XUnmapWindow(dpy, cli[i]->presa); } fuoco(NULL); giu = true; } else if (giu) { giu = false; for (unsigned long u = 0;;) { Cli *k = NULL; for (int i = 0; i < n_cli; i++) if (cli[i]->usata > u && (!k || cli[i]->usata < k->usata)) k = cli[i]; if (!k) break; u = k->usata; k->min = false; if (!k->max) XMapRaised(dpy, k->presa); XMapRaised(dpy, k->cor); if (u == contatore) break; } sopra_a_tutto(); fuoco(piu_recente(NULL)); } }
 static void menu_sistema(Fin *f, int k);
@@ -282,13 +286,15 @@ static void disegna_start(Fin *f) {
   if (campo(f, (Rett){x, y, lw, 40}, &cerca, "Cerca un programma o un file", "cerca")) { n_trovati = 0; char c[600]; if (cerca.t[0]) cerca_in(casa("", c, sizeof c), cerca.t, 0); } y += 58;
   if (!cerca.t[0]) {
     scrivi_in(f, FORTE, 14, (Rett){x, y, lw, 22}, SINISTRA, T.testo, "Programmi"); y += 30; double w = lw / N_APP; for (int i = 0; i < N_APP; i++) { Rett q = {x + i * w, y, w - 4, 92}; if (sopra(f, q)) riemp(f, q, 11, velo(T.testo, 0.07)); icona_app(f, APP[i].app, q.x + (q.l - 42) / 2, y + 12, 42); scrivi_in(f, SANS, 12, (Rett){q.x, y + 62, q.l, 20}, CENTRO, T.testo, APP[i].nome); if (cliccato(f, q)) { apri_app(APP[i].app); return; } } y += 110;
+    if (n_mie) { w = lw / 6; for (int i = 0; i < n_mie; i++) { Rett q = {x + i * w, y - 8, w - 4, 92}; if (sopra(f, q)) riemp(f, q, 11, velo(T.testo, 0.07)); negozio_icona(f->c, f->prova ? "" : mie[i]->id, q.x + (q.l - 42) / 2, y + 4, 42); scrivi_in(f, SANS, 12, (Rett){q.x, y + 54, q.l, 20}, CENTRO, T.testo, mie[i]->nome); if (cliccato(f, q)) { apri_mia(mie[i]); return; } } y += 102; }
     scrivi_in(f, FORTE, 14, (Rett){x, y, lw, 22}, SINISTRA, T.testo, "Le tue cartelle"); y += 30; static const char *const c[][2] = {{"Documenti", "foglio"}, {"Immagini", "immagine"}, {"Musica", "musica"}, {"Video", "video"}, {"Scaricati", "scarica"}, {"", "pc"}}; for (int i = 0; i < 6; i++) { Rett q = {x + i % 2 * (lw / 2 + 3), y + i / 2 * 42, lw / 2 - 3, 38}; if (sopra(f, q)) riemp(f, q, 9, velo(T.testo, 0.07)); icona(f, c[i][1], q.x + 10, q.y + 10, 18, T.tenue); scrivi_in(f, SANS, 13.5, (Rett){q.x + 40, q.y, q.l - 44, 38}, SINISTRA, T.testo, i == 5 ? "Questo PC" : c[i][0]); if (cliccato(f, q)) { apri_start(false); nx_nexus("esplora", i == 5 ? "pc:" : casa(c[i][0], d, sizeof d)); return; } }
   } else {
     int k = 0; for (int i = 0; i < N_APP; i++) if (strcasestr(APP[i].nome, cerca.t)) { Rett q = {x, y, lw, 44}; if (sopra(f, q) || !k) riemp(f, q, 10, velo(T.testo, 0.08)); icona_app(f, APP[i].app, x + 10, y + 8, 28); scrivi_in(f, MEDIO, 14, (Rett){x + 50, y, lw - 60, 44}, SINISTRA, T.testo, APP[i].nome); if (cliccato(f, q) || (invio && !k)) { apri_app(APP[i].app); return; } y += 46; k++; }
+    { const App *v; int n = negozio(&v); for (int i = 0; i < n && y < m + a - 110; i++) if (strcasestr(v[i].nome, cerca.t) && negozio_ha(&v[i])) { Rett q = {x, y, lw, 44}; if (sopra(f, q) || !k) riemp(f, q, 10, velo(T.testo, 0.08)); if (!f->prova) negozio_icona(f->c, v[i].id, x + 10, y + 8, 28); scrivi_in(f, MEDIO, 14, (Rett){x + 50, y, lw - 60, 44}, SINISTRA, T.testo, v[i].nome); if (cliccato(f, q) || (invio && !k)) { apri_mia(&v[i]); return; } y += 46; k++; } }
     for (int i = 0; i < n_trovati && y < m + a - 110; i++) { Rett q = {x, y, lw, 44}; Trovato *t = &trovati[i]; if (sopra(f, q) || !k) riemp(f, q, 10, velo(T.testo, 0.08)); Elem e = {.cartella = t->cartella, .peso = 13 << 20}; snprintf(e.nome, sizeof e.nome, "%s", t->nome); icona_elem(f, "", &e, x + 10, y + 8, 28); scrivi_in(f, SANS, 14, (Rett){x + 50, y, lw - 60, 44}, SINISTRA, T.testo, t->nome); if (cliccato(f, q) || (invio && !k)) { apri_trovato(t); return; } y += 46; k++; }
     if (!k) scrivi_in(f, SANS, 14, (Rett){x, y + 20, lw, 30}, CENTRO, T.tenue, "Non ho trovato niente con questo nome");
   }
-  y = m + a - 58; riemp(f, (Rett){m + 1, y, l - 2, 57}, 0, velo(T.laterale, 0.4)); riemp(f, (Rett){m + 1, y, l - 2, 1}, 0, velo(T.testo, 0.1)); if (!f->prova) logo(f->c, x + 13, y + 29, 12, &T); scrivi_in(f, MEDIO, 13.5, (Rett){x + 36, y, 200, 58}, SINISTRA, T.testo, "Nexus OS");
+  y = m + a - 58; riemp(f, (Rett){m + 1, y, l - 2, 57}, 0, velo(T.laterale, 0.4)); riemp(f, (Rett){m + 1, y, l - 2, 1}, 0, velo(T.testo, 0.1)); if (!f->prova) logo(f->c, x + 13, y + 29, 12, &T); scrivi_in(f, MEDIO, 13.5, (Rett){x + 36, y, 200, 58}, SINISTRA, T.testo, start_nome[0] ? start_nome : "Nexus OS");
   Rett q = {m + l - 58, y + 11, 38, 36}; if (tasto(f, q, "spegni", NULL, PIATTO)) { static const Voce v[] = {{"Riavvia", "ricarica", NULL, 2, 0, 0}, {"Spegni", "spegni", NULL, 1, 0, 1}}; menu_apri(f, q.x - 150, q.y - 82, v, 2, esci); }
 }
 
@@ -326,12 +332,12 @@ static void misura_nuova(int l, int a);
 static void tema_nuovo(void) { misura_nuova(SL, SA); static char sc_[40]; char p_[600], b_[40]; leggi_num(nx_config("schermo", p_, sizeof p_), b_, sizeof b_); if (strcmp(sc_, b_)) { strcpy(sc_, b_); if (!strcmp(b_, "adatta")) schermo_adatta(true); } static bool ve; if (ve != T.vetro) { ve = T.vetro; rovina(0, 0, SL, SA); } static bool ch; static char to[16], sc[PATH_MAX]; char n[PATH_MAX]; sfondo_leggi(n, sizeof n); if (ch != T.chiaro || strcmp(to, T.tonalita) || strcmp(sc, n)) { rifai_carta(); ch = T.chiaro; strcpy(to, T.tonalita); strcpy(sc, n); } for (int i = 0; i < n_cli; i++) colora_cornice(cli[i]); }
 static bool schermo_adatta(bool subito);
 static void prest_guarda(void);
-static void ogni_poco(void *d) { static double prest_p; if (nx_ora() > prest_p) { prest_p = nx_ora() + 1900; prest_guarda(); } quale_cartello(); schermo_adatta(false); barra->sporca = true; static int min = -1; time_t t = time(NULL); int m = localtime(&t)->tm_min; if (m != min) { min = m; barra->sporca = true; } while (waitpid(-1, NULL, WNOHANG) > 0) {} }
+static void ogni_poco(void *d) { static char gia[200]; char nv[200] = ""; leggi_num("/run/nexus/driver-novita", nv, sizeof nv); if (nv[0] && strcmp(nv, gia)) { snprintf(gia, sizeof gia, "%s", nv); avviso_breve("Ho installato un driver che mancava a questo PC"); } static double prest_p; if (nx_ora() > prest_p) { prest_p = nx_ora() + 1900; prest_guarda(); } quale_cartello(); schermo_adatta(false); barra->sporca = true; if (entrata->visibile) entrata->sporca = true; static int min = -1; time_t t = time(NULL); int m = localtime(&t)->tm_min; if (m != min) { min = m; barra->sporca = true; } while (waitpid(-1, NULL, WNOHANG) > 0) {} }
 
 // ---------------------------------------------------------------- eventi
 static void misura_nuova(int l, int a) {
   static double sc; { char p_[600], t_[16]; static double s_; if (s_ != nx_scala) { s_ = nx_scala; snprintf(t_, sizeof t_, "%d", (int)round(nx_scala * 100)); scrivi_sicuro(nx_config("scala-ora", p_, sizeof p_), t_, strlen(t_)); } }   // (la legge chi apre Firefox)
-  if (l == SL && a == SA && sc == nx_scala) return; bool misura = l != SL || a != SA; double sc_prima = sc ? sc : nx_scala; sc = nx_scala; SL = l; SA = a; if (misura) { rifai_tela(); rifai_carta(); } scriv->margine = BARRA; scriv->pezzi = true; fin_sposta(scriv, 0, 0, SL, SA); fin_sposta(barra, 0, SA - BH, SL, BH); int as = fmin(px(540), SA - BH - 8); fin_sposta(start, (SL - px(620)) / 2, SA - BH - as, px(620), as); rovina(0, 0, SL, SA); if (sc_prima != nx_scala) for (int i = 0; i < n_cli; i++) if (!cli[i]->max && !cli[i]->sola && strcmp(cli[i]->classe, "firefox")) { cli[i]->l = cli[i]->l / sc_prima * nx_scala; cli[i]->a = cli[i]->a / sc_prima * nx_scala; } for (int i = 0; i < n_cli; i++) { Cli *c = cli[i]; if (c->pieno) { c->l = SL; c->a = SA; sistema(c); } else if (c->max) metti(c, 1); else { if (c->x > SL - 80) c->x = SL - 80; if (c->y > SA - BH - 40) c->y = SA - BH - 40; if (c->l > SL - 16) { c->l = SL - 16; c->x = 8; } if (c->a > SA - BH - TH - 16) { c->a = SA - BH - TH - 16; c->y = TH + 8; } sistema(c); } }
+  if (l == SL && a == SA && sc == nx_scala) return; bool misura = l != SL || a != SA; double sc_prima = sc ? sc : nx_scala; sc = nx_scala; SL = l; SA = a; if (misura) { rifai_tela(); rifai_carta(); } scriv->margine = BARRA; scriv->pezzi = true; fin_sposta(scriv, 0, 0, SL, SA); if (entrata) fin_sposta(entrata, 0, 0, SL, SA); fin_sposta(barra, 0, SA - BH, SL, BH); int as = fmin(px(540), SA - BH - 8); fin_sposta(start, (SL - px(620)) / 2, SA - BH - as, px(620), as); rovina(0, 0, SL, SA); if (sc_prima != nx_scala) for (int i = 0; i < n_cli; i++) if (!cli[i]->max && !cli[i]->sola && strcmp(cli[i]->classe, "firefox")) { cli[i]->l = cli[i]->l / sc_prima * nx_scala; cli[i]->a = cli[i]->a / sc_prima * nx_scala; } for (int i = 0; i < n_cli; i++) { Cli *c = cli[i]; if (c->pieno) { c->l = SL; c->a = SA; sistema(c); } else if (c->max) metti(c, 1); else { if (c->x > SL - 80) c->x = SL - 80; if (c->y > SA - BH - 40) c->y = SA - BH - 40; if (c->l > SL - 16) { c->l = SL - 16; c->x = 8; } if (c->a > SA - BH - TH - 16) { c->a = SA - BH - TH - 16; c->y = TH + 8; } sistema(c); } }
 }
 static int lato_presa(Cli *c, int x, int y) { int l = c->l + 2 + 2 * PRESA, a = c->a + TH + 2 + 2 * PRESA, k = 16; return (x < k ? 1 : x > l - k ? 2 : 0) | (y < k ? 4 : y > a - k ? 8 : 0); }
 static void trascina(int x, int y) {
@@ -374,8 +380,26 @@ static const struct { const char *cod, *nome; } PREST[] = {{"risparmio", "Rispar
 static void prest_avviso(int k) { char t[120]; snprintf(t, sizeof t, access("/sys/devices/system/cpu/cpufreq/policy0", F_OK) ? "Prestazioni: %s (questo processore però va a velocità fissa)" : "Prestazioni: %s", PREST[k].nome); avviso_breve(t); }
 static void prest_guarda(void) { char b[24]; leggi_num("/run/nexus/prestazioni", b, sizeof b); for (int i = 0; i < 3; i++) if (!strcmp(b, PREST[i].cod) && i != prest_ora) { if (prest_ora >= 0) prest_avviso(i); prest_ora = i; } }
 static void prest_prossima(void) { prest_guarda(); if (prest_ora < 0) prest_ora = 1; prest_ora = (prest_ora + 1) % 3; char t[60]; snprintf(t, sizeof t, "prestazioni %s\n", PREST[prest_ora].cod); comando_sistema(t); prest_avviso(prest_ora); }
+// ---------------------------------------------------------------- l'entrata: ora, nome e "Entra". Compare una volta per accensione (e con Win+L). Non ha password: non protegge i file.
+#define ENTRATO "/tmp/.nexus-entrato"
+static Campo come_ti_chiami; static double saluto; static char chi[128];
+static void entrata_via(void *d) { if (saluto && nx_ora() > saluto) { saluto = 0; fin_mostra(entrata, false); fuoco(attiva); rovina(0, 0, SL, SA); } else if (saluto) entrata->sporca = true; }
+static void entrata_apri(void) { nome_utente(chi, sizeof chi); campo_metti(&come_ti_chiami, ""); entrata->fuoco = chi[0] ? NULL : &come_ti_chiami; saluto = 0; if (start->visibile) apri_start(false); fin_sposta(entrata, 0, 0, SL, SA); fin_mostra(entrata, true); sopra_a_tutto(); XSetInputFocus(dpy, entrata->x, RevertToPointerRoot, CurrentTime); }
+static void entra_ora(void) { if (saluto) return; if (!chi[0] && come_ti_chiami.t[0]) { nome_utente_salva(come_ti_chiami.t); nome_utente(chi, sizeof chi); } FILE *g = fopen(ENTRATO, "w"); if (g) fclose(g); entrata->fuoco = NULL; saluto = nx_ora() + 900; entrata->sporca = true; }
+static void disegna_entrata(Fin *f) {
+  if (!f->prova) { cairo_set_source_rgb(f->c, 0, 0, 0); cairo_paint(f->c); } vetro(f, (Rett){0, 0, f->l, f->a}, 0, 0, 0, esa(0), 0.32); Colore b = esa(0xf6f3ec), t = velo(b, 0.75); double cx = f->l / 2.0, y = fmax(30, f->a * 0.13); char z[80];
+  static const char *const G[] = {"domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"}, *const M[] = {"gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"};
+  time_t o = time(NULL); struct tm *q = localtime(&o); snprintf(z, sizeof z, "%02d:%02d", q->tm_hour, q->tm_min); scrivi_in(f, TITOLI, 76, (Rett){cx - 250, y, 500, 90}, CENTRO, b, z); snprintf(z, sizeof z, "%s %d %s", G[q->tm_wday], q->tm_mday, M[q->tm_mon]); scrivi_in(f, MEDIO, 18, (Rett){cx - 250, y + 94, 500, 28}, CENTRO, t, z);
+  y = fmax(y + 170, f->a * 0.46); if (!f->prova) { riemp(f, (Rett){cx - 46, y, 92, 92}, 46, velo(b, 0.16)); contorno(f, (Rett){cx - 46, y, 92, 92}, 46, velo(b, 0.4), 1.2); }
+  if (chi[0]) { snprintf(z, sizeof z, "%.*s", u8_avanti(chi, 0, strlen(chi)), chi); if (z[0] >= 'a' && z[0] <= 'z') z[0] -= 32; scrivi_in(f, TITOLI, 40, (Rett){cx - 46, y + 1, 92, 90}, CENTRO, b, z); } else icona(f, "persona", cx - 21, y + 25, 42, b); y += 108;
+  if (saluto) { char s[180]; snprintf(s, sizeof s, chi[0] ? "Ciao, %s" : "Benvenuto", chi); scrivi_in(f, TITOLI, 27, (Rett){cx - 300, y, 600, 38}, CENTRO, b, s); return; }
+  if (chi[0]) { scrivi_in(f, TITOLI, 27, (Rett){cx - 300, y, 600, 38}, CENTRO, b, chi); y += 54; } else { scrivi_in(f, MEDIO, 16, (Rett){cx - 300, y, 600, 26}, CENTRO, b, "Come ti chiami?"); y += 36; campo(f, (Rett){cx - 130, y, 260, 40}, &come_ti_chiami, "Il tuo nome", NULL); y += 54; }
+  if (tasto(f, (Rett){cx - 65, y, 130, 38}, NULL, "Entra", PIENO) || (f->prova && (f->tasto == XK_Return || f->tasto == XK_KP_Enter))) entra_ora();
+  Rett p = {f->l - 62, f->a - 62, 42, 42}; if (sopra(f, p)) riemp(f, p, 8, velo(b, 0.14)); icona(f, "spegni", p.x + 11, p.y + 11, 20, b); if (cliccato(f, p)) { static const Voce v[] = {{"Riavvia", "ricarica", NULL, 2, 0, 0}, {"Spegni", "spegni", NULL, 1, 0, 1}}; menu_apri(f, p.x - 150, p.y - 82, v, 2, esci); }
+}
 static bool tasto_globale(XKeyEvent *e) {
   KeySym k = XkbKeycodeToKeysym(dpy, e->keycode, 0, 0); bool su = e->state & Mod4Mask, sh = e->state & ShiftMask, ct = e->state & ControlMask;
+  if (entrata->visibile) { solo_super = false; if (k != XF86XK_AudioRaiseVolume && k != XF86XK_AudioLowerVolume && k != XF86XK_AudioMute && k != XF86XK_MonBrightnessUp && k != XF86XK_MonBrightnessDown) return true; }   // finche' non si entra, niente scorciatoie
   if (alt.aperta) { if (k == XK_Escape) alt_fine(false); else if (k == XK_Tab || k == XK_Right) alt_tab(sh && k == XK_Tab ? -1 : 1, 0); else if (k == XK_Left) alt_tab(-1, 0); else if (k == XK_Return) alt_fine(true); return true; }
   if (k == XK_F11) { solo_super = false; if (attiva) pieno(attiva, !attiva->pieno); return true; }
   if (k == XF86XK_AudioRaiseVolume) { vol_cambia(5); return true; } if (k == XF86XK_AudioLowerVolume) { vol_cambia(-5); return true; } if (k == XF86XK_AudioMute) { vol_cambia(0); return true; }
@@ -387,7 +411,7 @@ static bool tasto_globale(XKeyEvent *e) {
   if (k == XK_Super_L || k == XK_Super_R) { solo_super = true; return true; } solo_super = false;
   if (e->state & Mod1Mask) { if (k == XK_Tab) { alt_tab(sh ? -1 : 1, Mod1Mask); return true; } if (k == XK_f && !ct && !su) { prest_prossima(); return true; } if (k == XK_F4) { if (attiva) chiudi(attiva); else apri_menu_sistema(); return true; } if (k == XK_space && attiva) { menu_finestra(attiva); return true; } }
   if (!su) return false;
-  if (k == XK_e) nx_nexus("esplora", NULL); else if (k == XK_i) nx_nexus("impostazioni", NULL); else if (k == XK_d) mostra_scrivania(); else if (k == XK_m) { if (sh ? !piu_recente(NULL) : piu_recente(NULL) != NULL) mostra_scrivania(); }
+  if (k == XK_l) entrata_apri(); else if (k == XK_e) nx_nexus("esplora", NULL); else if (k == XK_i) nx_nexus("impostazioni", NULL); else if (k == XK_d) mostra_scrivania(); else if (k == XK_m) { if (sh ? !piu_recente(NULL) : piu_recente(NULL) != NULL) mostra_scrivania(); }
   else if (k == XK_s || k == XK_q || k == XK_r) apri_start(true); else if (k == XK_x) apri_menu_sistema(); else if (k == XK_Tab) alt_tab(sh ? -1 : 1, Mod4Mask); else if (k >= XK_1 && k <= XK_9) programma_numero(k - XK_1);
   else if (k == XK_Home) { for (int i = 0; i < n_cli; i++) if (cli[i] != attiva && !cli[i]->min) riduci(cli[i]); } else if (k == XK_Print) schermata_salva(false); else if (attiva && k == XK_Up) metti(attiva, 1); else if (attiva && k == XK_Left) metti(attiva, 2); else if (attiva && k == XK_Right) metti(attiva, 3); else if (attiva && k == XK_Down) { if (attiva->max || attiva->sola) metti(attiva, 0); else riduci(attiva); } else return false;
   return true;
@@ -450,11 +474,12 @@ int guscio(void) {
   Window r, p, *v = NULL; unsigned nv = 0; XQueryTree(dpy, radice, &r, &p, &v, &nv);   // finestre rimaste da prima (se il guscio e' ripartito)
   char d[600]; scriv = fin_nuova("Desktop", "scrivania", ceil(SL / nx_scala), ceil(SA / nx_scala), SENZA_BORDI, disegna_scrivania, NULL); fin_sposta(scriv, 0, 0, SL, SA); scriv->margine = BARRA; scriv->pezzi = true; vista_nuova(&vista, scriv, SCRIVANIA, entra); vista_cartella(&vista, casa("Desktop", d, sizeof d));
   barra = fin_nuova("Barra", "barra", ceil(SL / nx_scala), BARRA, SENZA_BORDI, disegna_barra, NULL); fin_sposta(barra, 0, SA - BH, SL, BH); int as = fmin(px(540), SA - BH - 8); start = fin_nuova("Start", "start", 620, 540, FLUTTUA, disegna_start, NULL); fin_sposta(start, (SL - px(620)) / 2, SA - BH - as, px(620), as); misura_nuova(SL, SA);
+  entrata = fin_nuova("Entrata", "entrata", ceil(SL / nx_scala), ceil(SA / nx_scala), SENZA_BORDI, disegna_entrata, NULL);
   quale_cartello(); pop = fin_nuova("Menu", "menu", 200, 100, FLUTTUA, disegna_pop, NULL); nota = fin_nuova("Avviso", "avviso", 200, 44, FLUTTUA, disegna_nota, NULL); cursore_vol = fin_nuova("Volume", "volume", 270, 56, FLUTTUA, disegna_volume, NULL); vol_leggi(); giostra = fin_nuova("Finestre", "finestre", 200, 150, FLUTTUA, disegna_giostra, NULL);
   rifai_carta(); nx_evento = evento; nx_dopo = componi; nx_tema_cambiato = tema_nuovo; fin_mostra(scriv, true); XLowerWindow(dpy, scriv->x); fin_mostra(barra, true); XSetInputFocus(dpy, scriv->x, RevertToPointerRoot, CurrentTime);
   for (unsigned i = 0; i < nv; i++) { strato_nuovo(v[i]); XWindowAttributes w; if (XGetWindowAttributes(dpy, v[i], &w) && w.map_state == IsViewable && !w.override_redirect) gestisci(v[i]); } if (v) XFree(v);
   static const unsigned bl[] = {0, LockMask, Mod2Mask, LockMask | Mod2Mask};
   static const struct { KeySym k; unsigned m; } G[] = {{XF86XK_AudioRaiseVolume, 0}, {XF86XK_AudioLowerVolume, 0}, {XF86XK_AudioMute, 0}, {XF86XK_MonBrightnessUp, 0}, {XF86XK_MonBrightnessDown, 0}, {XK_Print, 0}, {XK_Print, Mod1Mask}, {XK_Tab, Mod1Mask | ShiftMask}, {XK_space, Mod1Mask}, {XK_f, Mod1Mask}, {XK_Escape, ControlMask}, {XK_Escape, ControlMask | ShiftMask}, {XK_Delete, ControlMask | Mod1Mask}}; for (size_t j = 0; j < sizeof G / sizeof *G; j++) if (XKeysymToKeycode(dpy, G[j].k)) for (int i = 0; i < 4; i++) XGrabKey(dpy, XKeysymToKeycode(dpy, G[j].k), G[j].m | bl[i], radice, False, GrabModeAsync, GrabModeAsync);
   for (int i = 0; i < 4; i++) { XGrabKey(dpy, XKeysymToKeycode(dpy, XK_Super_L), bl[i], radice, False, GrabModeAsync, GrabModeAsync); XGrabKey(dpy, XKeysymToKeycode(dpy, XK_Super_R), bl[i], radice, False, GrabModeAsync, GrabModeAsync); XGrabKey(dpy, XKeysymToKeycode(dpy, XK_Tab), Mod1Mask | bl[i], radice, False, GrabModeAsync, GrabModeAsync); XGrabKey(dpy, XKeysymToKeycode(dpy, XK_F4), Mod1Mask | bl[i], radice, False, GrabModeAsync, GrabModeAsync); }
-  schermo_salvato(); vol_applica(false); nx_ogni(1000, ogni_poco, NULL); nx_ogni(250, controlla_uscita, NULL); nx_ciclo(); return 0;
+  schermo_salvato(); if (access(ENTRATO, F_OK)) entrata_apri(); nx_ogni(150, entrata_via, NULL); vol_applica(false); nx_ogni(1000, ogni_poco, NULL); nx_ogni(250, controlla_uscita, NULL); nx_ciclo(); return 0;
 }

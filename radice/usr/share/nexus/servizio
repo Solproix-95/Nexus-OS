@@ -51,14 +51,14 @@ smonta() { grep -q "^$1|" $D && { sync; umount /media/$1 && rmdir /media/$1; }; 
 scrivi() { grep -q "^$1|" $D && [ -d "/media/$1" ] && mount -o remount,rw /media/$1; }
 # Quando una chiavetta viene tolta senza espellerla, la sua cartella vuota sparisce.
 orfani() { for p in /media/*; do [ -d "$p" ] && [ ! -e /sys/class/block/${p##*/} ] && { umount -l $p 2>/dev/null; rmdir $p; }; done; }
-exec 3<>/run/nexus/comandi; prima=; giri=0; /usr/share/nexus/prestazioni ricorda
+exec 3<>/run/nexus/comandi; prima=; giri=0; [ "$(uname -m)" = x86_64 ] && { pkill -f 'nexus/driver automatico' 2>/dev/null; /usr/share/nexus/driver automatico </dev/null >/dev/null 2>&1 3<&- & }; /usr/share/nexus/prestazioni ricorda
 while :; do
   giri=$((giri + 1)); [ $giri -ge 300 ] && { giri=0; date +%s >/home/.ora; }   # ogni 10 minuti ci si segna l'ora, per chi ha la pila scarica
   ora=$(echo /sys/class/block/* /sys/bus/usb/devices/*); schede=$(echo /proc/asound/card[0-9]*); [ "$schede" = "$schede_prima" ] || { schede_prima=$schede; /usr/share/nexus/suono; }; [ "$ora" = "$prima" ] || { sleep 1; orfani; aggiorna; prima=$ora; componenti & /usr/share/nexus/driver elenco & }
   if read -r -t 2 c x resto <&3; then
     case $c in
       spegni) sync; poweroff;; riavvia) sync; reboot;;
-      monta) monta "$x"; aggiorna;; smonta) smonta "$x"; aggiorna;; scrivi) scrivi "$x";;
+      monta) monta "$x"; aggiorna;; smonta) smonta "$x"; case $x in sr[0-9]) eject /dev/$x 2>/dev/null;; esac; aggiorna;; scrivi) scrivi "$x";;
       installa) /usr/share/nexus/installa "$x"; aggiorna;;
       aggiorna) grep -q "^$x|" $D-nexus && /usr/share/nexus/aggiorna-pc "$x"; aggiorna;;
       driver-elenco) /usr/share/nexus/driver elenco &;; driver-scarica) /usr/share/nexus/driver scarica "$x" </dev/null >/dev/null 2>&1 3<&- &;; driver-togli) /usr/share/nexus/driver togli "$x" 3<&- &;;
