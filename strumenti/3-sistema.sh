@@ -3,10 +3,11 @@
 set -e
 QUI=$(cd "$(dirname "$0")/.." && pwd); C=$1; R=$C/radice; F=$C/fuori; . "$QUI/strumenti/comune.sh"
 PACCHETTI="firefox-esr firefox-esr-intl font-liberation font-noto-emoji wpa_supplicant wireless-regdb hwdata-pci hwdata-usb alsa-utils tzdata
-  linux-firmware-ath9k_htc linux-firmware-ath10k linux-firmware-ath6k linux-firmware-rtlwifi linux-firmware-rtl_nic linux-firmware-rtw88 linux-firmware-mediatek linux-firmware-other linux-firmware-brcm linux-firmware-libertas linux-firmware-mwl8k linux-firmware-intel linux-firmware-e100 linux-firmware-tigon linux-firmware-3com linux-firmware-adaptec linux-firmware-atmel"
+  linux-firmware-ath9k_htc linux-firmware-ath10k linux-firmware-ath6k linux-firmware-rtlwifi linux-firmware-rtl_nic linux-firmware-rtw88 linux-firmware-mediatek linux-firmware-other linux-firmware-brcm linux-firmware-libertas linux-firmware-mwl8k linux-firmware-intel linux-firmware-e100 linux-firmware-tigon linux-firmware-3com linux-firmware-adaptec linux-firmware-atmel zd1211-firmware b43-fwcutter"
 FUORI32="--exclude=/usr/lib/libLLVM* --exclude=/usr/lib/libgallium* --exclude=/usr/lib/libSPIRV* --exclude=/usr/lib/libEGL* --exclude=/usr/lib/libGLES* --exclude=/usr/lib/libGL.so* --exclude=/usr/lib/dri --exclude=/usr/lib/gbm --exclude=/usr/lib/xorg/modules/libglamoregl.so --exclude=/usr/lib/xorg/modules/extensions/libglx.so --exclude=/lib/firmware/amdgpu --exclude=/usr/lib/libsensors*"
+[ $ARCO = x86_64 ] || PACCHETTI="$PACCHETTI xf86-video-intel xf86-video-ati xf86-video-nouveau"   # le schede vecchie disegnano con il loro driver 2D
 if [ $ARCO = x86_64 ]; then   # sui portatili moderni la grafica la fa la scheda video: qui il 3D serve
-  FUORI32=; PACCHETTI="$PACCHETTI mesa-dri-gallium mesa-va-gallium intel-media-driver libva sof-firmware alsa-ucm-conf dosfstools efibootmgr intel-ucode amd-ucode linux-firmware-i915 linux-firmware-xe linux-firmware-amdgpu linux-firmware-ath11k linux-firmware-ath12k linux-firmware-rtw89 linux-firmware-qca linux-firmware-cirrus linux-firmware-ti"
+  FUORI32=; PACCHETTI="$PACCHETTI mesa-dri-gallium mesa-va-gallium intel-media-driver libva sof-firmware alsa-ucm-conf dosfstools efibootmgr intel-ucode amd-ucode linux-firmware-i915 linux-firmware-xe linux-firmware-amdgpu linux-firmware-ath11k linux-firmware-ath12k linux-firmware-rtw89 linux-firmware-qca linux-firmware-cirrus linux-firmware-ti apk-tools zstd"
 fi
 [ -e "$R/bin/busybox" ] || radice_nuova "$R" alpine-baselayout busybox musl eudev xorg-server xf86-input-libinput xf86-video-vesa xf86-video-fbdev setxkbmap xauth cairo libxcursor libxrandr libxcomposite libxdamage libxfixes libxrender libxext libx11 freetype e2fsprogs blkid sfdisk wipefs syslinux linux-firmware-radeon $PACCHETTI
 P=$C/pulita; rm -rf "$P"; mkdir "$P"
@@ -21,7 +22,9 @@ rm -rf "$P"/usr/share/{gtk-doc,help,locale,gir-1.0,icons/Adwaita/cursors,zoneinf
 VF=$(sed -n 's/^Version=//p' "$P/usr/lib/firefox-esr/application.ini" | head -1); [ -s "$C/it-$VF.xpi" ] || curl -sfL -o "$C/it-$VF.xpi" "https://releases.mozilla.org/pub/firefox/releases/${VF}esr/linux-x86_64/xpi/it.xpi"
 mkdir -p "$P/usr/lib/firefox-esr/distribution/extensions"; cp "$C/it-$VF.xpi" "$P/usr/lib/firefox-esr/distribution/extensions/langpack-it@firefox.mozilla.org.xpi"
 mkdir -p "$P/usr/share/syslinux" "$P/usr/share/fonts" "$P/run" "$P/media" "$P/home"; cp "$R"/usr/share/syslinux/{menu.c32,libutil.c32,mbr.bin} "$P/usr/share/syslinux/"; cp -a "$R/usr/share/fonts/misc/cursor.pcf.gz" "$P/usr/share/fonts/" 2>/dev/null || true
-cp -r "$QUI/radice/." "$P/"; [ $ARCO = x86_64 ] && cp -r "$QUI/radice-x64/." "$P/"; chmod 755 "$P"/etc/init.d/{avvio,spegnimento} "$P"/usr/share/nexus/{sessione,servizio,installa,aggiorna-pc,rete,firefox,prestazioni,suono,volume}
+cp -r "$QUI/radice/." "$P/"; cp -r "$QUI/radice-$([ $ARCO = x86_64 ] && echo x64 || echo x32)/." "$P/"; chmod 755 "$P"/etc/init.d/{avvio,spegnimento} "$P"/usr/share/nexus/{sessione,servizio,installa,aggiorna-pc,rete,firefox,prestazioni,suono,volume,driver}
+[ $ARCO = x86_64 ] || touch "$P/usr/share/nexus/rete-automatica"   # la connessione automatica al Wi-Fi e' solo della versione a 32 bit
+[ $ARCO = x86_64 ] && { mkdir -p "$P/usr/share/nexus/chiavi"; cp "$QUI"/strumenti/chiavi-x86_64/* "$P/usr/share/nexus/chiavi/"; }   # per controllare la firma di quello che si scarica
 install -m755 "$C/nexus" "$P/usr/bin/nexus"; mkdir -p "$P/usr/share/nexus/caratteri"; cp "$QUI"/caratteri/* "$P/usr/share/nexus/caratteri/"
 mkdir -p "$P/usr/share/icons/default/cursors"; printf "[Icon Theme]\nName=Nexus\n" >"$P/usr/share/icons/default/index.theme"; chroot "$P" /usr/bin/nexus cursori /usr/share/icons/default/cursors
 mkdir -p "$P/lib/modules"; rsync -a --exclude=build --exclude=source "$F/moduli/lib/modules/" "$P/lib/modules/"; depmod -b "$P" "$(cat "$F/versione-kernel")"

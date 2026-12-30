@@ -496,24 +496,59 @@ static void giro(Fin *f) {
   if (f->avviso[0]) { double w = fmin(f->l - 24, largo(SANS, 13.5, f->avviso, -1) + 36); Rett r = {round((f->l - w) / 2), f->a - 58 - f->margine, w, 38}; riemp(f, r, 19, T.tasto); scrivi_in(f, MEDIO, 13.5, (Rett){r.x + 16, r.y, w - 32, 38}, CENTRO, T.tasto_testo, f->avviso); }
 }
 // Mostra solo il pezzo che e' cambiato davvero: si confronta con quello gia' sullo schermo. E' il risparmio piu' grande su un PC lento.
-static void fin_presenta(Fin *f) {
-  cairo_surface_flush(f->sup); int st = cairo_image_surface_get_stride(f->sup), st2 = f->img->bytes_per_line, y0 = 0, y1 = f->pa - 1, x0 = f->pl, x1 = -1;
-  unsigned char *n = cairo_image_surface_get_data(f->sup), *v = (unsigned char *)f->img->data; size_t riga = f->pl * 4;
-  if (f->intera) { x0 = 0; x1 = f->pl - 1; }
+// (la memcmp di musl confronta un byte alla volta: sul desktop intero si sentiva)
+static bool uguali(const void *a, const void *b, size_t n) { const uint32_t *p = a, *q = b; n /= 4; size_t i = 0; for (; i + 8 <= n; i += 8) if ((p[i] ^ q[i]) | (p[i + 1] ^ q[i + 1]) | (p[i + 2] ^ q[i + 2]) | (p[i + 3] ^ q[i + 3]) | (p[i + 4] ^ q[i + 4]) | (p[i + 5] ^ q[i + 5]) | (p[i + 6] ^ q[i + 6]) | (p[i + 7] ^ q[i + 7])) return false; for (; i < n; i++) if (p[i] != q[i]) return false; return true; }
+typedef struct { int x0, y0, x1, y1; } Pezzo;   // in pixel veri, estremi compresi
+static bool presenta_pezzo(Fin *f, Pezzo p) {
+  int st = cairo_image_surface_get_stride(f->sup), st2 = f->img->bytes_per_line, y0 = p.y0, y1 = p.y1, x0 = p.x1 + 1, x1 = p.x0 - 1; if (p.x1 < p.x0 || p.y1 < p.y0) return false;
+  unsigned char *n = cairo_image_surface_get_data(f->sup), *v = (unsigned char *)f->img->data; size_t riga = (size_t)(p.x1 - p.x0 + 1) * 4, sx = (size_t)p.x0 * 4;
+  if (f->intera) { x0 = p.x0; x1 = p.x1; }
   else {
-    while (y0 < f->pa && !memcmp(n + (size_t)y0 * st, v + (size_t)y0 * st2, riga)) y0++;
-    if (y0 == f->pa) return;
-    while (y1 > y0 && !memcmp(n + (size_t)y1 * st, v + (size_t)y1 * st2, riga)) y1--;
-    for (int y = y0; y <= y1; y++) { uint32_t *a = (uint32_t *)(n + (size_t)y * st), *b = (uint32_t *)(v + (size_t)y * st2); int x = 0; while (x < x0 && a[x] == b[x]) x++; if (x < x0) x0 = x; x = f->pl - 1; while (x > x1 && a[x] == b[x]) x--; if (x > x1) x1 = x; }
+    while (y0 <= y1 && uguali(n + (size_t)y0 * st + sx, v + (size_t)y0 * st2 + sx, riga)) y0++;
+    if (y0 > y1) return false;
+    while (y1 > y0 && uguali(n + (size_t)y1 * st + sx, v + (size_t)y1 * st2 + sx, riga)) y1--;
+    for (int y = y0; y <= y1; y++) { uint32_t *a = (uint32_t *)(n + (size_t)y * st), *b = (uint32_t *)(v + (size_t)y * st2); int x = p.x0; while (x < x0 && a[x] == b[x]) x++; if (x < x0) x0 = x; x = p.x1; while (x > x1 && a[x] == b[x]) x--; if (x > x1) x1 = x; }
   }
-  if (x1 < x0) return;
+  if (x1 < x0) return false;
   for (int y = y0; y <= y1; y++) memcpy(v + (size_t)y * st2 + x0 * 4, n + (size_t)y * st + x0 * 4, (x1 - x0 + 1) * 4);
-  XShmPutImage(dpy, f->x, f->gc, f->img, x0, y0, x0, y0, x1 - x0 + 1, y1 - y0 + 1, False); XSync(dpy, False); f->intera = false;
+  XShmPutImage(dpy, f->x, f->gc, f->img, x0, y0, x0, y0, x1 - x0 + 1, y1 - y0 + 1, False); return true;
 }
+// I pezzetti: muovendo il mouse cambia poco, e rifare tutta la finestra (sul desktop: tutto lo schermo) a ogni movimento la faceva andare a scatti.
+void sporca_zona(Fin *f, Rett r) {
+  if (r.l <= 0 || r.a <= 0) return; r = (Rett){r.x - 3, r.y - 3, r.l + 6, r.a + 6}; int max = sizeof f->zone / sizeof *f->zone;
+  if (f->n_zone < max) { f->zone[f->n_zone++] = r; return; } Rett *u = &f->zone[max - 1]; double x = fmin(u->x, r.x), y = fmin(u->y, r.y); *u = (Rett){x, y, fmax(u->x + u->l, r.x + r.l) - x, fmax(u->y + u->a, r.y + r.a) - y};
+}
+static bool a_pezzi;   // si sta disegnando solo f->zone
+bool da_rifare(Fin *f, Rett r) { if (!a_pezzi || f->prova) return true; for (int i = 0; i < f->n_zone; i++) { Rett *z = &f->zone[i]; if (r.x < z->x + z->l && r.x + r.l > z->x && r.y < z->y + z->a && r.y + r.a > z->y) return true; } return false; }
+static void fin_disegna_tutta(Fin *f) { if (f->argb) { cairo_set_operator(f->c, CAIRO_OPERATOR_CLEAR); cairo_paint(f->c); cairo_set_operator(f->c, CAIRO_OPERATOR_OVER); } giro(f); cairo_surface_flush(f->sup); }
+#ifdef VERIFICA   // solo per le prove: dopo un ridisegno a pezzi si rifa' tutto e si controlla che venga uguale; e si misurano i tempi
+static void verifica(Fin *f, double ms) {
+  static double sp, si, mp; static int n, male_; size_t t = (size_t)cairo_image_surface_get_stride(f->sup) * f->pa; unsigned char *c = malloc(t), *d; memcpy(c, cairo_image_surface_get_data(f->sup), t); double o = nx_ora(); a_pezzi = false; fin_disegna_tutta(f); d = cairo_image_surface_get_data(f->sup); o = nx_ora() - o; int x0 = 1 << 30, y0 = x0, x1 = -1, y1 = -1; int st = cairo_image_surface_get_stride(f->sup);
+  for (size_t i = 0; i < t; i++) if (abs(c[i] - d[i]) > 3 && (f->argb || i % 4 != 3)) { int y = i / st, x = i % st / 4; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  sp += ms; si += o; mp = fmax(mp, ms); n++; if (x1 >= 0) {
+    int mx = 0, quanti = 0; for (size_t i = 0; i < t; i++) { int q = abs(c[i] - d[i]); if (q > 3 && (f->argb || i % 4 != 3)) quanti++; if (q > mx && (f->argb || i % 4 != 3)) mx = q; } male_++; fprintf(stderr, "DIVERSO %s: %d,%d - %d,%d massimo %d in %d punti; zone", f->titolo, x0, y0, x1, y1, mx, quanti); for (int i = 0; i < f->n_zone; i++) fprintf(stderr, " [%.1f %.1f %.1f %.1f]", f->zone[i].x * nx_scala, f->zone[i].y * nx_scala, f->zone[i].l * nx_scala, f->zone[i].a * nx_scala); fprintf(stderr, " mouse %.1f %.1f\n", f->mx * nx_scala, f->my * nx_scala);
+    if (mx > 24) { static int k; char q[60]; cairo_surface_t *z = cairo_image_surface_create_for_data(c, f->argb ? CAIRO_FORMAT_ARGB32 : CAIRO_FORMAT_RGB24, f->pl, f->pa, st); if (k < 6) { snprintf(q, sizeof q, "/tmp/v%d-pezzi.png", k); cairo_surface_write_to_png(z, q); snprintf(q, sizeof q, "/tmp/v%d-tutto.png", k++); cairo_surface_write_to_png(f->sup, q); } cairo_surface_destroy(z); }
+  } if (n % 25 == 0) fprintf(stderr, "PEZZI %s: %d giri, diversi %d, a pezzi %.2f ms (massimo %.1f), intera %.2f ms\n", f->titolo, n, male_, sp / n, mp, si / n); free(c);
+}
+#endif
 void fin_disegna_ora(Fin *f) {
-  f->sporca = false; f->prova = false;
-  if (f->argb) { cairo_set_operator(f->c, CAIRO_OPERATOR_CLEAR); cairo_paint(f->c); cairo_set_operator(f->c, CAIRO_OPERATOR_OVER); }
-  giro(f); fin_presenta(f);
+  bool parte = !f->sporca && !f->intera && f->n_zone; f->sporca = false; f->prova = false; bool messo = false;
+#ifdef VERIFICA
+  double t0 = nx_ora();
+#endif
+  if (!parte) { fin_disegna_tutta(f); messo = presenta_pezzo(f, (Pezzo){0, 0, f->pl - 1, f->pa - 1}); }
+#ifdef VERIFICA
+  if (!parte) fprintf(stderr, "INTERA %s %dx%d %.1f ms\n", f->titolo, f->pl, f->pa, nx_ora() - t0);
+#endif
+  else {
+    Pezzo p[sizeof f->zone / sizeof *f->zone]; cairo_save(f->c); cairo_matrix_t m; cairo_get_matrix(f->c, &m); cairo_identity_matrix(f->c); cairo_new_path(f->c); double o = nx_ora(); (void)o;
+    for (int i = 0; i < f->n_zone; i++) { Rett r = f->zone[i]; p[i] = (Pezzo){(int)fmax(0, floor(r.x * nx_scala)), (int)fmax(0, floor(r.y * nx_scala)), (int)fmin(f->pl, ceil((r.x + r.l) * nx_scala)) - 1, (int)fmin(f->pa, ceil((r.y + r.a) * nx_scala)) - 1}; if (p[i].x1 >= p[i].x0 && p[i].y1 >= p[i].y0) cairo_rectangle(f->c, p[i].x0, p[i].y0, p[i].x1 - p[i].x0 + 1, p[i].y1 - p[i].y0 + 1); }
+    cairo_clip(f->c); cairo_set_matrix(f->c, &m); a_pezzi = true; fin_disegna_tutta(f); a_pezzi = false; cairo_restore(f->c); for (int i = 0; i < f->n_zone; i++) messo |= presenta_pezzo(f, p[i]);
+#ifdef VERIFICA
+    XSync(dpy, False); verifica(f, nx_ora() - o);
+#endif
+  }
+  f->n_zone = 0; f->intera = false; if (messo) XSync(dpy, False);   // si aspetta lo schermo: cosi' i disegni non si mettono in coda e il mouse non resta indietro
 }
 
 // ---------------------------------------------------------------- cursori disegnati da noi (freccia crema con il bordo scuro)
@@ -574,7 +609,7 @@ bool nx_apri(void) {
 }
 static void prova(Fin *f) {
   f->prova = true; f->caldo = (Rett){0}; f->cursore = CUR_FRECCIA; giro(f); f->prova = false;
-  if (memcmp(&f->caldo, &f->caldo_prima, sizeof(Rett))) { f->caldo_prima = f->caldo; f->sporca = true; }
+  if (memcmp(&f->caldo, &f->caldo_prima, sizeof(Rett))) { if (f->pezzi && !f->sopra_attivo) { sporca_zona(f, f->caldo_prima); sporca_zona(f, f->caldo); } else f->sporca = true; f->caldo_prima = f->caldo; }
   if (f->cursore != f->cursore_prima) { f->cursore_prima = f->cursore; XDefineCursor(dpy, f->x, nx_cursore(f->cursore)); }
 }
 static void evento(XEvent *e) {
@@ -611,7 +646,7 @@ void nx_ciclo(void) {
     if (ora > avvisi) { avvisi = ora + 400; for (int i = 0; i < n_fin; i++) sporca_dopo(finestre[i]); }
     for (int i = 0; i < n_fin; i++) if (finestre[i]->morta) { fin_libera(i); i--; }
     if (!n_fin) return;
-    for (int i = 0; i < n_fin; i++) if (finestre[i]->sporca && (finestre[i]->visibile)) fin_disegna_ora(finestre[i]);
+    for (int i = 0; i < n_fin; i++) if ((finestre[i]->sporca || finestre[i]->n_zone) && finestre[i]->visibile) fin_disegna_ora(finestre[i]);
     if (nx_dopo) nx_dopo();
     XFlush(dpy); if (XPending(dpy)) continue;
     double att = 60000; for (int i = 0; i < 32; i++) if (orologi[i].vivo) att = fmin(att, orologi[i].poi - nx_ora());

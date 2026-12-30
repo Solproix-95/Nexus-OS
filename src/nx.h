@@ -47,6 +47,7 @@ struct Fin {
   // l'evento di questo giro
   double mx, my, px, py; bool dentro, giu, su, giu_destro, doppio, premuto; double rotella;
   KeySym tasto; char testo[64]; unsigned mod;
+  bool pezzi; Rett zone[32]; int n_zone;   // pezzi: passando il mouse si ridisegna solo dove cambia qualcosa; zone: i pezzetti da rifare al prossimo giro
   Rett caldo, caldo_prima; int cursore, cursore_prima;
   Campo *fuoco;
   // menu, dialogo e avviso, disegnati sopra al resto
@@ -84,6 +85,8 @@ int px(double v);                                          // da misura di diseg
 void fin_titolo(Fin *f, const char *t);
 void fin_elimina(Fin *f);
 void fin_disegna_ora(Fin *f);
+void sporca_zona(Fin *f, Rett r);                         // come f->sporca = true, ma si rifa' solo questo pezzetto
+bool da_rifare(Fin *f, Rett r);                           // falso: questo pezzo non e' tra quelli da rifare, si puo' saltare
 
 // aspetto
 void tema_carica(void);

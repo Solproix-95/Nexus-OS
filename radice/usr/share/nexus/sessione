@@ -3,9 +3,15 @@
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin TZ=CET-1CEST,M3.5.0,M10.5.0/3 LANG=C.UTF-8 HOME=/home/utente DISPLAY=:0 XAUTHORITY=/run/nexus/schermo.auth
 [ -e /run/nexus/riprova ] && sleep 2; touch /run/nexus/riprova
 rm -f $XAUTHORITY; (umask 077; xauth -q add :0 . $(head -c16 /dev/urandom | hexdump -v -e '1/1 "%02x"')) 2>/dev/null; chown utente $XAUTHORITY
+# Disegna la scheda video, se ha un driver che lo sa fare. Se per due volte lo schermo non regge 25 secondi (bloccato, o il PC spento a forza) si torna
+# a disegnare con il processore, piu' lento ma sicuro, fino alla prossima versione.
+G=/home/.grafica; v=$(cat /run/nexus/mezzo/nexus/versione 2>/dev/null); read -r prove per 2>/dev/null <$G; [ "$per" = "$v" ] || prove=0; case $prove in [0-9]) ;; *) prove=0;; esac; sicura=
+if [ $prove -ge 2 ]; then sicura=1; printf 'Section "Device"\n  Identifier "sicura"\n  Driver "modesetting"\n  Option "AccelMethod" "none"\nEndSection\n' >/etc/X11/xorg.conf.d/20-sicura.conf; else echo "$((prove + 1)) $v" >$G; fi
 # (Xorg gira come amministratore: la sua casa e' /run/nexus, se no la grafica 3D gli fa creare cartelle sue dentro quella dell'utente)
-HOME=/run/nexus MESA_SHADER_CACHE_DISABLE=true Xorg :0 vt7 -auth $XAUTHORITY -nolisten tcp -noreset -background none -quiet -logfile /run/nexus/schermo.log >/dev/null 2>&1 & X=$!
+HOME=/run/nexus MESA_SHADER_CACHE_DIR=/home/.grafica-pronta MESA_SHADER_CACHE_MAX_SIZE=64M Xorg :0 vt7 -auth $XAUTHORITY -nolisten tcp -noreset -background none -quiet -logfile /run/nexus/schermo.log >/dev/null 2>&1 & X=$!
 n=0; until [ -S /tmp/.X11-unix/X0 ] || [ $n -gt 60 ] || ! kill -0 $X 2>/dev/null; do sleep 0.5; n=$((n+1)); done
+[ $sicura ] || ( sleep 25; kill -0 $X 2>/dev/null && echo "0 $v" >$G ) &
+( sleep 2; L=/run/nexus/schermo.log; s=$(sed -n 's/.*glamor X acceleration enabled on \(.*\)/\1/p' $L | head -1); [ "$s" ] || { grep -qE 'SNA initialized|(RADEON|NOUVEAU).*([Aa]cceleration enabled|EXA|[Hh]ardware)' $L && ! grep -qE '(RADEON|NOUVEAU).*[Aa]cceleration disabled' $L && s="La scheda video"; }; echo "${s:-Il processore}" >/run/nexus/grafica; chmod 644 /run/nexus/grafica ) &
 k=$(cat $HOME/.config/nexus/tastiera 2>/dev/null); case $k in us|gb|fr|de|es) setxkbmap $k;; *) setxkbmap it;; esac
 # se il desktop si chiude per un errore riparte subito, e le finestre aperte restano dove sono
 while kill -0 $X 2>/dev/null; do cd $HOME; /usr/bin/nexus >>/run/nexus/desktop.log 2>&1; sleep 1; done

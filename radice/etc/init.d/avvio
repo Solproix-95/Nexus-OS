@@ -13,6 +13,7 @@ hwclock -s -l 2>/dev/null   # l'orologio del PC segna l'ora locale, come con Win
 # Con la pila scarica l'orologio torna indietro di anni: si riparte dall'ultima ora conosciuta (o da quando e' nata questa versione) e lo si dice.
 v=$(sed 's/.*-//' /run/nexus/mezzo/nexus/versione 2>/dev/null); min=$(date -d "$(echo $v | sed 's/\(....\)\(..\)\(..\)\(..\)\(..\)/\1-\2-\3 \4:\5/')" +%s 2>/dev/null || echo 0)
 u=$(cat /home/.ora 2>/dev/null); case $u in ''|*[!0-9]*) u=0;; esac; [ $u -gt $min ] && min=$u; [ $(($(date +%s) + 86400)) -lt $min ] && { date -s @$min >/dev/null; touch /run/nexus/ora-dubbia; }
+/usr/share/nexus/driver attiva   # i driver scaricati, prima che le schede chiedano il loro
 udevd --daemon 2>/dev/null || /sbin/udevd --daemon; udevadm trigger --action=add --type=subsystems; udevadm trigger --action=add --type=devices; udevadm settle --timeout=15
 C=/home/utente; nuova=; [ -d $C ] || nuova=si; mkdir -p $C; chown utente:utente $C; chmod 700 $C
 # Fino alla 0.1.2 il desktop era la cartella "Scrivania": quello che c'e' dentro passa in "Desktop", senza coprire niente.

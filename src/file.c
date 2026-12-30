@@ -84,7 +84,7 @@ static int sposta_solo_se_libero(const char *a, const char *b) {
 }
 const char *rinomina(const char *dir, const char *da, const char *a) {
   if (!strcmp(da, a)) return NULL; const char *e = nome_valido(a); if (e) return e;
-  char p[PATH_MAX], q[PATH_MAX]; snprintf(p, sizeof p, "%s/%s", dir, da); snprintf(q, sizeof q, "%s/%s", dir, a); struct stat s, t;
+  char p[PATH_MAX], q[PATH_MAX]; snprintf(p, sizeof p, "%s/%s", dir, da); snprintf(q, sizeof q, "%s/%s", dir, a); struct stat s, t; if ((e = protetto(p))) return e;
   if (!strcasecmp(da, a) && !lstat(p, &s) && !lstat(q, &t) && s.st_ino == t.st_ino && s.st_dev == t.st_dev) return rename(p, q) ? spiega(errno) : NULL;   // solo maiuscole, su una chiavetta
   return spiega(sposta_solo_se_libero(p, q));
 }
@@ -142,10 +142,19 @@ static const char *ripristina(const char *p) {
   snprintf(dir, sizeof dir, "%s", dove); char *b = strrchr(dir, '/'); *b = 0; struct stat s; if (stat(dir, &s)) casa("Desktop", dir, sizeof dir);   // la cartella di prima non c'e' piu'
   nome_libero(dir, strrchr(dove, '/') + 1, nome, sizeof nome); snprintf(q, sizeof q, "%s/%s", dir, nome); int e = sposta_uno(p, q); if (!e) unlink(info); return spiega(e);
 }
+// Sul disco di un altro Windows le cartelle di sistema non si toccano: senza, quel Windows non partirebbe piu'.
+static bool uno_di(const char *n, size_t l, const char *const *v) { for (; *v; v++) if (strlen(*v) == l && !strncasecmp(n, *v, l)) return true; return false; }
+const char *protetto(const char *p) {
+  static const char *const SIS[] = {"windows", "winnt", "system volume information", "program files", "program files (x86)", "programmi", "programdata", "boot", "recovery", "ntldr", "ntdetect.com", "boot.ini", "bootfont.bin", "bootmgr", "pagefile.sys", "hiberfil.sys", "swapfile.sys", "io.sys", "msdos.sys", "config.sys", "autoexec.bat", NULL};
+  static const char *const UT[] = {"documents and settings", "users", NULL}, *const PR[] = {"ntuser.dat", "ntuser.ini", "ntuser.dat.log", "dati applicazioni", "application data", "appdata", "impostazioni locali", "local settings", NULL}; static const char no[] = "Fa parte di Windows: senza, Windows non parte più.";
+  if (strncmp(p, "/media/", 7)) return NULL; const char *d = strchr(p + 7, '/'); if (!d) return no; char r[PATH_MAX]; snprintf(r, sizeof r, "%.*s", (int)(d - p), p); DIR *k = opendir(r); bool win = false; struct dirent *x; while (k && (x = readdir(k))) if (!strcasecmp(x->d_name, "windows") || !strcasecmp(x->d_name, "winnt")) win = true; if (k) closedir(k); if (!win) return NULL;
+  const char *c[3] = {0}; size_t l[3] = {0}; int n = 0; for (const char *q = d; *q;) { while (*q == '/') q++; size_t m = strcspn(q, "/"); if (!m) break; if (n < 3) { c[n] = q; l[n] = m; } n++; q += m; }
+  if (!n || uno_di(c[0], l[0], SIS)) return no; if (uno_di(c[0], l[0], UT) && (n < 3 || uno_di(c[2], l[2], PR))) return "È la cartella di un utente di Windows: aprila e scegli i file dentro."; return NULL;
+}
 const char *operazione_qui(int tipo, char **v, int n, const char *dest) {
   const char *e = NULL;
   for (int i = 0; i < n && !e; i++) {
-    const char *nome = strrchr(v[i], '/'); if (!nome || !nome[1]) continue;
+    const char *nome = strrchr(v[i], '/'); if (!nome || !nome[1]) continue; if (tipo != COPIA && (e = protetto(v[i]))) break;
     if (tipo == CESTINA) e = cestina(v[i]);
     else if (tipo == RIPRISTINA) e = ripristina(v[i]);
     else if (tipo == ELIMINA) { char info[PATH_MAX]; info_di(v[i], info, sizeof info); e = spiega(elimina_uno(v[i])); if (!e && !strncmp(v[i], cestino_file(), strlen(cestino_file()))) unlink(info); }

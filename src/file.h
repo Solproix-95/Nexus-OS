@@ -13,6 +13,7 @@ int elenca(const char *dir, Elem **v);                       // in ordine: carte
 int confronta_nomi(const char *a, const char *b);
 void nome_libero(const char *dir, const char *nome, char *fuori, size_t n);   // "Lista.txt" -> "Lista (2).txt" se c'e' gia'
 const char *crea(const char *dir, const char *nome, bool cartella, char *creato, size_t n);     // NULL = fatto, se no cosa non va
+const char *protetto(const char *percorso);                   // perche' non si puo' toccare (file di sistema di Windows), o NULL
 const char *rinomina(const char *dir, const char *da, const char *a);
 // Le operazioni lunghe girano in un processo a parte, cosi' la finestra non si blocca. Alla fine si chiama `fatto`.
 bool operazione(int tipo, char **percorsi, int n, const char *dest, void (*fatto)(void *, const char *errore), void *dati);

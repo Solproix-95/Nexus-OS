@@ -2,20 +2,31 @@
 # La rete: accende da sola le schede via cavo e senza fili (interne, PCI o USB) e chiede l'indirizzo al modem.
 #   rete            il servizio, sempre in moto: scrive in /run/nexus/rete come va e in /run/nexus/wifi le reti che si vedono
 #   rete collega <nome in esadecimale> [password in esadecimale]     rete dimentica <nome>     rete cerca
+#   rete entra <nome in esadecimale>   si collega a una rete gia' salvata       rete auto si|no   (solo 32 bit) all'accensione si collega da sola, o aspetta
 # Le reti salvate, con le password, stanno in /home/.rete.conf: lo legge solo l'amministratore. Le password non passano mai dai registri.
 export PATH=/sbin:/bin:/usr/sbin:/usr/bin
 R=/run/nexus; C=/home/.rete.conf; umask 077
-prepara() { [ -s $C ] || printf 'ctrl_interface=/run/wpa\ncountry=IT\nap_scan=1\n' >$C; chmod 600 $C; }
+# La connessione automatica c'e' solo nella versione a 32 bit (file "rete-automatica") e si spegne dalle Impostazioni. Senza, le reti salvate
+# hanno "disabled=1": wpa_supplicant le conosce ma aspetta che qualcuno ne scelga una.
+automatica() { [ -e /usr/share/nexus/rete-automatica ] && [ ! -e /home/.rete-manuale ]; }
+prepara() {
+  [ -s $C ] || printf 'ctrl_interface=/run/wpa\ncountry=IT\nap_scan=1\n' >$C; sed '/^[[:space:]]*disabled=1$/d' $C >$C.a; automatica || sed -i 's/^network={$/&\n\tdisabled=1/' $C.a; cmp -s $C.a $C && unlink $C.a || mv $C.a $C; chmod 600 $C
+  if [ -e /usr/share/nexus/rete-automatica ]; then automatica && echo si >$R/rete-auto || echo no >$R/rete-auto; chmod 644 $R/rete-auto; fi
+}
 schede_wifi() { for g in /sys/class/net/*; do [ -d $g/phy80211 ] && echo ${g##*/}; done; }
 esa() { hexdump -v -e '1/1 "%02x"'; }
 testo() { printf '%b' "$(echo "$1" | sed 's/\(..\)/\\x\1/g')"; }
 giusto() { case $1 in ''|*[!0-9a-f]*) return 1;; esac; [ $((${#1} % 2)) = 0 ] && [ ${#1} -le "$2" ]; }
 togli() { awk -v s="ssid=$1" '/^network=\{/{b=$0; f=1; t=0; next} f{b=b "\n" $0; x=$0; gsub(/[ \t]/,"",x); if(x==s)t=1; if($0=="}"){if(!t)print b; f=0}; next} {print}' $C >$C.n && mv $C.n $C; }
+# Sceglie una rete salvata. wpa_supplicant le elenca nell'ordine del file, ma i numeri non ripartono da 0 quando lo rilegge: si prende l'ennesima riga.
+scegli() { n=$(sed -n 's/^[[:space:]]*ssid=//p' $C | grep -nx "$1" | head -1 | cut -d: -f1); [ "$n" ] && for i in $(schede_wifi); do wpa_cli -p /run/wpa -i $i select_network $(wpa_cli -p /run/wpa -i $i list_networks | awk '$1 ~ /^[0-9]+$/ {print $1}' | sed -n ${n}p) >/dev/null 2>&1; done; }
 ricarica() { for i in $(schede_wifi); do wpa_cli -p /run/wpa -i $i reconfigure >/dev/null 2>&1; done; }
 case $1 in
   collega)
     prepara; giusto "$2" 64 || exit 1; [ -z "$3" ] || giusto "$3" 126 || exit 1; p=$(testo "$3"); n=$(printf %s "$p" | wc -c); togli "$2"; pr=$(($(grep -c '^network=' $C) + $(date +%s) / 60 % 100000))
-    { echo 'network={'; echo "	ssid=$2"; echo "	scan_ssid=1"; echo "	priority=$pr"; if [ "$3" ]; then [ $n -ge 8 ] && [ $n -le 63 ] || exit 1; printf '\tpsk="%s"\n' "$p"; echo '	key_mgmt=WPA-PSK WPA-PSK-SHA256 SAE'; echo '	ieee80211w=1'; else echo '	key_mgmt=NONE'; fi; echo '}'; } >>$C; ricarica; exit;;
+    { echo 'network={'; echo "	ssid=$2"; echo "	scan_ssid=1"; echo "	priority=$pr"; if [ "$3" ]; then [ $n -ge 8 ] && [ $n -le 63 ] || exit 1; printf '\tpsk="%s"\n' "$p"; echo '	key_mgmt=WPA-PSK WPA-PSK-SHA256 SAE'; echo '	ieee80211w=1'; else echo '	key_mgmt=NONE'; fi; echo '}'; } >>$C; prepara; ricarica; scegli "$2"; exit;;
+  entra) prepara; giusto "$2" 64 || exit 1; ricarica; scegli "$2"; exit;;
+  auto) [ -e /usr/share/nexus/rete-automatica ] || exit 1; case $2 in si) unlink /home/.rete-manuale 2>/dev/null;; no) touch /home/.rete-manuale;; *) exit 1;; esac; prepara; exit;;
   dimentica) prepara; giusto "$2" 64 && togli "$2" && ricarica; exit;;
   cerca) for i in $(schede_wifi); do wpa_cli -p /run/wpa -i $i scan >/dev/null 2>&1; done; exit;;
 esac

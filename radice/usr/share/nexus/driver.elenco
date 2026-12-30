@@ -1,0 +1,11 @@
+# I driver che si vedono in Impostazioni -> Driver: codice|nome|a cosa serve|tipo|MB da scaricare|moduli del kernel|come comincia il nome dei suoi file
+# tipo: dentro = gia' nel sistema; scarica = si prende da Internet; scarica64 = come scarica, ma solo nella versione a 64 bit
+b43|Wi-Fi Broadcom|Portatili di qualche anno fa: Compaq, HP, Dell, Acer|scarica|13|b43|b43/
+ipw|Wi-Fi Intel Centrino|Portatili del 2003-2006 (schede 2100, 2200 e 2915)|scarica|1|ipw2100 ipw2200|ipw2
+nvidia|Schede video NVIDIA|Dalla GeForce 900 in poi. Serve un riavvio|scarica64|105|nouveau|nvidia/
+zydas|Wi-Fi ZyXEL e ZyDAS|Chiavette USB come la ZyXEL G-220|dentro||zd1211rw|zd1211/
+realtek|Wi-Fi Realtek|Schede e chiavette USB, anche TP-Link|dentro||rtl8xxxu rtl8187 rtl8180 r8712u rtlwifi rtw88_core rtw89_core|rtlwifi/ rtw88/ rtw89/
+ralink|Wi-Fi Ralink e MediaTek|Schede e chiavette USB|dentro||rt2x00lib mt7601u mt76|rt mt7 mediatek/
+atheros|Wi-Fi Atheros e Qualcomm|Schede e chiavette USB|dentro||ath5k ath9k ath9k_htc ath10k_core ath11k ath12k carl9170 ar5523|ath htc_ ar carl9170
+intel|Wi-Fi Intel|Quasi tutti i portatili Intel dal 2007|dentro||iwlwifi iwlegacy|iwlwifi
+brcm|Wi-Fi Broadcom recenti|Portatili dal 2010|dentro||brcmfmac brcmsmac|brcm/

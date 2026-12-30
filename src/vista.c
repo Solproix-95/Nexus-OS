@@ -49,7 +49,7 @@ void icona_elem(Fin *f, const char *dir, const Elem *e, double x, double y, doub
   if (e->speciale == SP_PC) { sfuma(c, 6, 36, esa(0x34323d), esa(0x1c1b22)); percorso_tondo(c, (Rett){3, 6, 42, 28}, 4); cairo_fill(c); cairo_set_source_rgb(c, 0.62, 0.61, 0.66); cairo_set_line_width(c, 1.6); percorso_tondo(c, (Rett){4, 7, 40, 26}, 3.5); cairo_stroke(c); cairo_set_source_rgb(c, 0.55, 0.54, 0.58); cairo_rectangle(c, 21, 34, 6, 5); cairo_fill(c); percorso_tondo(c, (Rett){14, 39, 20, 3}, 1.5); cairo_fill(c); }
   else if (e->speciale == SP_CESTINO) {   // un cestino da ufficio in metallo scuro: bocca ovale in prospettiva, rete fitta, luce di lato
     double cx = 24, su = 9.5, giu = 42, r1 = 13.2, r2 = 9.8, e1 = 3.4, e2 = 2.3; bool pieno = e->peso > 0;
-    cairo_pattern_t *p = cairo_pattern_create_radial(cx, 43.4, 0, cx, 43.4, 14); cairo_pattern_add_color_stop_rgba(p, 0, 0, 0, 0, 0.42); cairo_pattern_add_color_stop_rgba(p, 1, 0, 0, 0, 0); cairo_save(c); cairo_translate(c, 0, 43.4); cairo_scale(c, 1, 0.2); cairo_translate(c, 0, -43.4); cairo_set_source(c, p); cairo_paint(c); cairo_restore(c); cairo_pattern_destroy(p);   // l'ombra a terra
+    cairo_pattern_t *p = cairo_pattern_create_radial(cx, 43.4, 0, cx, 43.4, 14); cairo_pattern_add_color_stop_rgba(p, 0, 0, 0, 0, 0.42); cairo_pattern_add_color_stop_rgba(p, 1, 0, 0, 0, 0); cairo_save(c); cairo_translate(c, 0, 43.4); cairo_scale(c, 1, 0.2); cairo_translate(c, 0, -43.4); cairo_set_source(c, p); cairo_rectangle(c, cx - 14, 29.4, 28, 28); cairo_fill(c); cairo_restore(c); cairo_pattern_destroy(p);   // l'ombra a terra
 #define OVALE(y, rx, ry) { cairo_save(c); cairo_translate(c, cx, y); cairo_scale(c, 1, (ry) / (rx)); cairo_new_sub_path(c); cairo_arc(c, 0, 0, rx, 0, 2 * M_PI); cairo_restore(c); }
 #define FIANCO { cairo_new_path(c); cairo_move_to(c, cx - r1, su); cairo_line_to(c, cx - r2, giu); cairo_save(c); cairo_translate(c, cx, giu); cairo_scale(c, 1, e2 / r2); cairo_arc_negative(c, 0, 0, r2, M_PI, 0); cairo_restore(c); cairo_line_to(c, cx + r1, su); cairo_save(c); cairo_translate(c, cx, su); cairo_scale(c, 1, e1 / r1); cairo_arc(c, 0, 0, r1, 0, M_PI); cairo_restore(c); cairo_close_path(c); }
     OVALE(su, r1, e1); cairo_set_source_rgb(c, 0.075, 0.078, 0.09); cairo_fill(c);   // dentro, scuro
@@ -238,6 +238,12 @@ static void nome_sotto(Fin *f, Rett r, const char *t, Colore c, bool ombra) {
   double lar = r.l - 6; int n = strlen(t), i = 0, sp = 0; double w = 0; while (i < n) { int k = u8_avanti(t, i, n); double q = largo(SANS, 12.5, t + i, k - i); if (w + q > lar) break; w += q; i = k; if (t[i - 1] == ' ' || t[i - 1] == '-' || t[i - 1] == '_') sp = i; }
   char a[260]; for (int g = ombra ? 0 : 1; g < 2; g++) { Colore k = g ? c : velo(esa(0), 0.7); double o = g ? 0 : 1; if (i >= n) { scrivi_in(f, SANS, 12.5, (Rett){r.x + 3, r.y + o, lar, 17}, CENTRO, k, t); continue; } int m = sp ? sp : i; snprintf(a, sizeof a, "%.*s", m, t); scrivi_in(f, SANS, 12.5, (Rett){r.x + 3, r.y + o, lar, 17}, CENTRO, k, a); scrivi_in(f, SANS, 12.5, (Rett){r.x + 3, r.y + 16 + o, lar, 17}, CENTRO, k, t + m); }
 }
+// Quanto spazio prende l'icona che segue il mouse mentre la si trascina (con il numerino di quante sono).
+static Rett in_volo(Vista *w) {
+  Fin *f = w->f; Rett r = {f->mx - 24, f->my - 12, 64, 52}; if (w->modo != ELENCO) for (int k = 0; k < w->n_mostra; k++) if (w->mostra[k] == w->tira) { Rett q = posto(w, k); double x = fmin(r.x, f->mx - w->tx + q.x), y = fmin(r.y, f->my - w->ty + q.y); r = (Rett){x, y, fmax(r.x + r.l, f->mx - w->tx + q.x + q.l) - x, fmax(r.y + r.a, f->my - w->ty + q.y + q.a) - y}; }
+  return r;
+}
+static void sporca_icona(Vista *w, int i) { for (int k = 0; k < w->n_mostra; k++) if (w->mostra[k] == i) sporca_zona(w->f, posto(w, k)); }
 static void mouse_e_tasti(Vista *w) {
   Fin *f = w->f; bool libero = !(f->sopra_attivo && !f->in_sopra); if (!libero) { w->lazo = false; return; }
   bool in = f->dentro && dentro(w->zona, f->mx, f->my); int su = -1; for (int k = 0; in && k < w->n_mostra; k++) if (dentro(posto(w, k), f->mx, f->my)) { su = k; break; }
@@ -262,7 +268,7 @@ static void mouse_e_tasti(Vista *w) {
   }
   if (w->tira >= 0) {   // si sta trascinando un'icona (o quelle scelte)
     if (!w->tirando && f->premuto && hypot(f->mx - w->tx, f->my - w->ty) > 7 && !w->cestino) w->tirando = true;
-    if (w->tirando) { w->sopra_a = su >= 0 && w->v[w->mostra[su]].cartella && !w->v[w->mostra[su]].scelto && w->v[w->mostra[su]].speciale != SP_PC ? w->mostra[su] : -1; f->sporca = true; }
+    if (w->tirando) { static Rett prima; int s0 = w->sopra_a; w->sopra_a = su >= 0 && w->v[w->mostra[su]].cartella && !w->v[w->mostra[su]].scelto && w->v[w->mostra[su]].speciale != SP_PC ? w->mostra[su] : -1; if (w->sopra_a != s0) { sporca_icona(w, s0); sporca_icona(w, w->sopra_a); } sporca_zona(f, prima); prima = in_volo(w); sporca_zona(f, prima); }
     if (f->su || !f->premuto) {
       int t = w->tira; w->tira = -1; bool mossa = w->tirando; w->tirando = false; f->sporca = true;
       if (!mossa) { if (vista_scelti(w, NULL) > 1 && !ct && !sh) for (int k = 0; k < w->n; k++) w->v[k].scelto = k == t; }
@@ -273,8 +279,10 @@ static void mouse_e_tasti(Vista *w) {
   }
   if (w->lazo) {   // il riquadro per scegliere trascinando
     double x0 = fmin(w->lx, f->mx), x1 = fmax(w->lx, f->mx), y0 = fmin(w->ly - w->s.y, f->my), y1 = fmax(w->ly - w->s.y, f->my);
-    if (x1 - x0 > 4 || y1 - y0 > 4) for (int k = 0; k < w->n_mostra; k++) { Rett r = posto(w, k); w->v[w->mostra[k]].scelto = r.x < x1 && r.x + r.l > x0 && r.y < y1 && r.y + r.a > y0; }
-    f->sporca = true; if (f->su || !f->premuto) w->lazo = false;
+    if (x1 - x0 > 4 || y1 - y0 > 4) for (int k = 0; k < w->n_mostra; k++) { Rett r = posto(w, k); bool s = r.x < x1 && r.x + r.l > x0 && r.y < y1 && r.y + r.a > y0; if (s != w->v[w->mostra[k]].scelto) { w->v[w->mostra[k]].scelto = s; sporca_zona(f, r); } }
+    static double px0, py0, px1, py1; if (f->giu) { px0 = px1 = x0; py0 = py1 = y0; } double ax = fmin(px0, x0), bx = fmax(px1, x1), ay = fmin(py0, y0), by = fmax(py1, y1);   // cambiano solo le strisce tra i bordi di prima e quelli di adesso
+    sporca_zona(f, (Rett){ax, ay, fmax(px0, x0) - ax + 1, by - ay}); sporca_zona(f, (Rett){fmin(px1, x1) - 1, ay, bx - fmin(px1, x1) + 1, by - ay}); sporca_zona(f, (Rett){ax, ay, bx - ax, fmax(py0, y0) - ay + 1}); sporca_zona(f, (Rett){ax, fmin(py1, y1) - 1, bx - ax, by - fmin(py1, y1) + 1}); px0 = x0; px1 = x1; py0 = y0; py1 = y1;
+    if (f->su || !f->premuto) { w->lazo = false; f->sporca = true; }
   }
   if (f->fuoco || !f->tasto) return;
   if (premuto(f, XK_F2, 0)) vista_comando(w, V_RINOMINA); else if (premuto(f, XK_Delete, 0)) vista_comando(w, V_CESTINA); else if (premuto(f, XK_Delete, ShiftMask)) vista_comando(w, V_ELIMINA);
@@ -302,12 +310,8 @@ void vista_giro(Vista *w, Rett z) {
   taglia(f, z);
   if (w->errore || (!w->n_mostra && w->modo != SCRIVANIA)) { const char *t = w->errore ? w->errore : w->filtro[0] ? "Nessun elemento con questo nome" : w->cestino ? "Il cestino è vuoto" : "Questa cartella è vuota"; icona(f, w->cestino ? "cestino" : "cartella", z.x + z.l / 2 - 18, z.y + z.a / 2 - 50, 36, velo(T.tenue, 0.5)); scrivi_in(f, MEDIO, 14.5, (Rett){z.x + 20, z.y + z.a / 2 - 4, z.l - 40, 24}, CENTRO, T.tenue, t); }
   double cq = z.x + z.l - 300; bool largo_ = z.l > 520;
-    if (w->tirando && w->modo == SCRIVANIA) {   // la griglia si vede solo mentre si sposta un'icona
-    int c = colonne(w), q = righe(w); for (int x = 0; x < c; x++) for (int y = 0; y < q; y++) contorno(f, (Rett){z.x + 10 + x * CASELLA, z.y + 10 + y * CASELLA, CASELLA - 6, CASELLA - 6}, 9, velo(T.testo, 0.07), 1);
-    Elem *e = &w->v[w->tira]; int gx = (int)fmax(0, fmin(c - 1, e->gx + round((f->mx - w->tx) / CASELLA))), gy = (int)fmax(0, fmin(q - 1, e->gy + round((f->my - w->ty) / CASELLA))); if (w->sopra_a < 0) { Rett r = {z.x + 10 + gx * CASELLA, z.y + 10 + gy * CASELLA, CASELLA - 6, CASELLA - 6}; riemp(f, r, 9, velo(T.testo, 0.1)); contorno(f, r, 9, velo(T.testo, 0.5), 1); }
-  }
   for (int k = 0; k < w->n_mostra; k++) {
-    Rett r = posto(w, k); if (r.y + r.a < z.y || r.y > z.y + z.a) continue;
+    Rett r = posto(w, k); if (r.y + r.a < z.y || r.y > z.y + z.a || !da_rifare(f, r)) continue;
     Elem *e = &w->v[w->mostra[k]]; bool s = sopra(f, r), sc = w->modo == SCRIVANIA; Colore ct = sc && !T.chiaro ? esa(0xf6f3ec) : T.testo;
     if (w->tirando && w->mostra[k] == w->sopra_a) { riemp(f, r, 9, velo(T.testo, 0.2)); contorno(f, r, 9, T.testo, 1.5); } else if (e->scelto) { riemp(f, r, 9, velo(sc && !T.chiaro ? esa(0xffffff) : T.testo, 0.14)); contorno(f, r, 9, velo(sc && !T.chiaro ? esa(0xffffff) : T.testo, 0.2), 1); } else if (s) riemp(f, r, 9, velo(T.testo, 0.07));
     if (w->modo == ELENCO) {

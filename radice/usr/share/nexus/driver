@@ -1,0 +1,64 @@
+#!/bin/sh
+# I driver che si scaricano (Impostazioni -> Driver). Il pezzo che sta nel kernel c'e' gia' per tutti: quello che si scarica e' il firmware,
+# cioe' il programma che gira dentro la scheda, e che non sempre si puo' mettere nella ISO.
+#   driver attiva          all'accensione: dice al kernel di cercare anche tra quelli scaricati
+#   driver elenco          scrive /run/nexus/driver, una riga ciascuno: codice|nome|a cosa serve|stato|MB|1 se il PC ha quella scheda|errore
+#   driver scarica <codice>     driver togli <codice>
+# Stanno in /home/.driver, quindi restano anche dopo gli aggiornamenti. Ogni file scaricato si controlla prima di usarlo: impronta SHA-256 scritta
+# qui sotto, oppure firma di Alpine. Se non torna, si butta. Le cancellazioni usano ${x:?}: se manca un valore ci si ferma.
+export PATH=/sbin:/bin:/usr/sbin:/usr/bin
+R=/run/nexus; D=/home/.driver; L=/usr/share/nexus/driver.elenco; umask 022
+fonte=$(sed -n 's/.*nexus\.fonte=\([^ ]*\).*/\1/p' /proc/cmdline)   # solo per le prove: un altro indirizzo da cui prendere i file (i controlli restano gli stessi)
+ha64() { [ "$(uname -m)" = x86_64 ]; }
+campo() { grep "^$1|" $L | cut -d'|' -f$2; }
+elenco() {
+  dmesg 2>/dev/null | sed -n 's/.*Direct firmware load for \([^ ]*\) failed.*/\1/p; s/.*Firmware file "\([^"]*\)" not found.*/\1/p' | sort -u >$R/driver-mancanti
+  grep -v '^#' $L | while IFS='|' read -r id nome cosa tipo mb moduli pre; do
+    [ $tipo = scarica64 ] && { ha64 || continue; tipo=scarica; }
+    qui=0; for m in $moduli; do [ -d /sys/module/$m ] && qui=1; done; manca=; for p in $pre; do grep -q "^$p" $R/driver-mancanti && manca=1; done
+    err=; case $tipo in dentro) s=dentro;; *) s=no; [ -f $D/$id.file ] && s=si; [ $s = no ] && [ "$manca" ] && s=serve; [ -f $R/driver-errore-$id ] && err=$(cat $R/driver-errore-$id);; esac
+    [ "$(cat $R/driver-corso 2>/dev/null)" = $id ] && s=scarico
+    echo "$id|$nome|$cosa|$s|$mb|$qui|$err"
+  done >$R/driver.n; chmod 644 $R/driver.n; mv $R/driver.n $R/driver
+}
+attiva() { [ -d $D/firmware ] && printf %s $D/firmware >/sys/module/firmware_class/parameters/path; }   # (printf: un a capo in fondo rovinerebbe il percorso)
+male() { echo "$1" >$R/driver-errore-$id; chmod 644 $R/driver-errore-$id; exit 1; }
+# prendi <file> <impronta> <indirizzo senza http>: prova prima quello sicuro; se la data del PC e' sbagliata resta l'altro, tanto conta l'impronta
+prendi() {
+  if [ "$fonte" ]; then wget -q -T 20 -O $1 "$fonte/${3##*/}"; else wget -q -T 20 -O $1 "https://$3" || wget -q -T 20 -O $1 "http://$3"; fi || male "Non riesco a scaricarlo: controlla Internet"
+  echo "$2  $1" | sha256sum -c >/dev/null 2>&1 || male "Il file era rovinato e non l'ho usato: riprova"
+}
+# Un .deb e' un archivio "ar": intestazioni di 60 byte, con la misura del pezzo dal byte 49.
+pezzo_deb() {
+  pos=8; tot=$(stat -c %s $1); while [ $pos -lt $tot ]; do h=$(tail -c +$((pos + 1)) $1 | head -c 60); n=$(echo "$h" | cut -c1-16 | tr -d ' /'); m=$(echo "$h" | cut -c49-58 | tr -d ' '); case $m in ''|*[!0-9]*) return 1;; esac
+    case $n in $2) tail -c +$((pos + 61)) $1 | head -c $m; return;; esac; pos=$((pos + 60 + m + m % 2)); done; return 1
+}
+scarica() {
+  T=$(mktemp -d "$D/lavoro.XXXXXX") || male "Non riesco a scrivere sul disco."; mkdir $T/fw $T/x $T/p; trap 'rm -rf "${T:?}"' EXIT; mb=$(campo $id 5)
+  [ "$(df -m $T | awk 'END{print $4}')" -gt $((mb * 5 / 2 + 30)) ] || male "Non c'è abbastanza spazio libero."
+  case $id in
+    b43) prendi $T/a f1e7067aac5b62b67b8b6e4c517990277804339ac16065eb13c731ff909ae46f mirror2.openwrt.org/sources/broadcom-wl-5.100.138.tar.bz2
+      tar xjf $T/a -C $T/x broadcom-wl-5.100.138/linux/wl_apsta.o && b43-fwcutter -w $T/fw $T/x/broadcom-wl-5.100.138/linux/wl_apsta.o >/dev/null 2>&1;;
+    ipw) prendi $T/a e0e208dedda09dce9b2229f97764a731ff6cfc6dfb16885d23f0ba6cfdc0eb64 deb.debian.org/debian/pool/non-free-firmware/f/firmware-nonfree/firmware-ipw2x00_20230210-5_all.deb
+      pezzo_deb $T/a data.tar.xz | unxz | tar x -C $T/x && mv $T/x/lib/firmware/ipw2*.fw $T/fw/; cp $T/x/usr/share/doc/firmware-ipw2x00/copyright $T/fw/ipw2x00.LICENSE 2>/dev/null;;
+    nvidia) : >$T/nessuno; apk --root $T/apk --initdb add >/dev/null 2>&1
+      apk --root $T/apk --keys-dir /usr/share/nexus/chiavi --repositories-file $T/nessuno --repository ${fonte:-https://dl-cdn.alpinelinux.org/alpine/v3.25/main} --no-cache fetch -q -o $T/p linux-firmware-nvidia >$T/log 2>&1 || { grep -qiE "untrusted|bad signature|integrity" $T/log && male "Il file era rovinato e non l'ho usato: riprova"; male "Non riesco: controlla Internet e la data del PC"; }
+      tar xzf $T/p/linux-firmware-nvidia-*.apk -C $T/x 2>/dev/null; mv $T/x/lib/firmware/nvidia $T/fw/ 2>/dev/null || mv $T/x/usr/lib/firmware/nvidia $T/fw/
+      find $T/fw -type l -name '*.zst' | while read -r l; do m=$(readlink $l); ln -sf ${m%.zst} ${l%.zst}; unlink $l; done; find $T/fw -type f -name '*.zst' -exec zstd -q -d --rm {} +;;
+    *) male "Non conosco questo driver.";;
+  esac
+  ( cd $T/fw && find . ! -type d | sed 's#^\./##' ) >$T/file; [ "$(wc -l <$T/file)" -ge 5 ] || male "Il file scaricato non si apre: riprova"
+  mkdir -p $D/firmware && cp -a $T/fw/. $D/firmware/ && sync && mv $T/file $D/$id.file || male "Non riesco a scrivere sul disco."
+  attiva; [ $id = nvidia ] || for m in $(campo $id 6); do [ -d /sys/module/$m ] && modprobe -r $m 2>/dev/null && modprobe $m; done   # la scheda riparte con il suo driver
+}
+togli() {
+  [ -f "$D/$id.file" ] || return
+  while read -r x; do case $x in ''|/*|*..*) continue;; esac; rm -f "${D:?}/firmware/${x:?}"; done <$D/$id.file; rm -f "${D:?}/${id:?}.file"; find $D/firmware -mindepth 1 -depth -type d -exec rmdir {} + 2>/dev/null; sync
+}
+id=$2
+case $1 in
+  attiva) for t in "$D"/lavoro.*; do [ -d "$t" ] && rm -rf "${t:?}"; done; attiva;;   # (un lavoro rimasto a meta' per una corrente saltata)
+  elenco) elenco;;
+  scarica|togli) case $id in ''|*[!a-z0-9]*) exit 1;; esac; case $(campo "$id" 4) in scarica) ;; scarica64) ha64 || exit 1;; *) exit 1;; esac; mkdir -p $D
+    mkdir $R/driver-blocco 2>/dev/null || exit 1; rm -f "${R:?}/driver-errore-${id:?}"; if [ $1 = scarica ]; then echo $id >$R/driver-corso; elenco; ( scarica ); else togli; fi; rm -f "${R:?}/driver-corso"; rmdir $R/driver-blocco; elenco;;
+esac

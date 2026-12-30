@@ -25,7 +25,11 @@ static void vai(const char *dir, bool ricorda) {
 }
 static void entra(Vista *w, const char *dir) { char d[PATH_MAX]; snprintf(d, sizeof d, "%s", dir); vai(d, true); }
 static void su(void) { if (questo_pc) return; char d[PATH_MAX], c[600]; snprintf(d, sizeof d, "%s", v.dir); if (v.cestino || !strcmp(d, casa("", c, sizeof c))) { vai("pc:", true); return; } for (int i = 0; i < n_dischi; i++) if (!strcmp(dischi[i].dove, d)) { vai("pc:", true); return; } char *b = strrchr(d, '/'); if (!b || b == d) return; *b = 0; vai(d, true); }
-static void ogni_tanto(void *x) { Disco p[16]; int n = n_dischi; memcpy(p, dischi, sizeof p); leggi_dischi(); if (n != n_dischi || memcmp(p, dischi, sizeof p)) { f->sporca = true; for (int i = 0; i < n_dischi; i++) if (attesa[0] && !strcmp(attesa, dischi[i].dev) && dischi[i].dove[0]) { attesa[0] = 0; vai(dischi[i].dove, true); } } }
+static double scrivi_fino; static char scrivi_dir[PATH_MAX];
+static void permetti(Fin *x, int k, const char *c) { if (k) return; char t[80]; snprintf(scrivi_dir, sizeof scrivi_dir, "%s", v.dir); snprintf(t, sizeof t, "scrivi %.*s\n", (int)strcspn(v.dir + 7, "/"), v.dir + 7); comanda(t); scrivi_fino = nx_ora() + 5000; }
+static void ogni_tanto(void *x) {
+  if (scrivi_fino) { struct statvfs q; bool si = !statvfs(scrivi_dir, &q) && !(q.f_flag & ST_RDONLY); if (si || nx_ora() > scrivi_fino) { scrivi_fino = 0; f->sporca = true; avvisa(f, si ? "Fatto: ora puoi eliminare i file" : "Il disco ha degli errori: aprilo con Windows, spegni bene e riprova"); } }
+  Disco p[16]; int n = n_dischi; memcpy(p, dischi, sizeof p); leggi_dischi(); if (n != n_dischi || memcmp(p, dischi, sizeof p)) { f->sporca = true; for (int i = 0; i < n_dischi; i++) if (attesa[0] && !strcmp(attesa, dischi[i].dev) && dischi[i].dove[0]) { attesa[0] = 0; vai(dischi[i].dove, true); } } }
 static void apri_disco(Disco *d) { if (d->dove[0]) { vai(d->dove, true); return; } char t[80]; snprintf(t, sizeof t, "monta %s\n", d->dev); snprintf(attesa, sizeof attesa, "%s", d->dev); comanda(t); avvisa(f, "Apro il disco…"); }
 
 // Una voce della colonna a sinistra.
@@ -88,10 +92,13 @@ static void disegna(Fin *x) {
   }
   if (tasto(f, (Rett){f->l - 78, y, 32, 32}, "griglia", NULL, v.modo == GRIGLIA ? ACCESO : PIATTO)) { v.modo = GRIGLIA; v.s.y = 0; } if (tasto(f, (Rett){f->l - 44, y, 32, 32}, "elenco", NULL, v.modo == ELENCO ? ACCESO : PIATTO)) { v.modo = ELENCO; v.s.y = 0; }
   riemp(f, (Rett){lat, y + 40, f->l - lat, 1}, 0, T.bordo); z.y += 41; z.a -= 41; vista_giro(&v, z);
+  // un disco interno si apre in sola lettura: le modifiche si permettono da qui, e valgono fino allo spegnimento
+  bool blocca = false; if (!strncmp(v.dir, "/media/", 7)) { struct statvfs q; if (!statvfs(v.dir, &q) && q.f_flag & ST_RDONLY && strncmp(v.dir, "/media/sr", 9)) blocca = true; }
+  if (blocca && tasto(f, (Rett){f->l - 176, f->a - 27, 170, 26}, "lucchetto", "Permetti modifiche", PIATTO)) { dialogo_apri(f, "Permettere le modifiche?", "Potrai spostare nel cestino i file di questo disco. Le cartelle di Windows restano protette. Vale finché non spegni.", NULL, "Permetti", "Annulla", NULL, 0, permetti); return; }
   k = vista_scelti(&v, &p); char t[200], a[40]; riemp(f, (Rett){lat, f->a - 28, f->l - lat, 1}, 0, T.bordo); snprintf(t, sizeof t, v.n_mostra == 1 ? "1 elemento" : "%d elementi", v.n_mostra); if (k) { size_t q = strlen(t); peso_umano(p, a, sizeof a); snprintf(t + q, sizeof t - q, k == 1 ? "  ·  1 scelto" : "  ·  %d scelti", k); q = strlen(t); if (p) snprintf(t + q, sizeof t - q, "  ·  %s", a); }
   scrivi_in(f, SANS, 12.5, (Rett){lat + 16, f->a - 27, f->l - lat - 30, 27}, SINISTRA, T.tenue, t);
 }
 static bool chiudi(Fin *x) { return true; }
 int esplora(const char *dove) {
-  char c[PATH_MAX]; f = fin_nuova("Gestione file", "esplora", 880, 560, NORMALE, disegna, NULL); f->chiudi = chiudi; vista_nuova(&v, f, GRIGLIA, entra); leggi_dischi(); vai(dove && *dove ? dove : casa("", c, sizeof c), true); nx_ogni(1500, ogni_tanto, NULL); fin_mostra(f, true); nx_ciclo(); return 0;
+  char c[PATH_MAX]; f = fin_nuova("Gestione file", "esplora", 880, 560, NORMALE, disegna, NULL); f->chiudi = chiudi; f->pezzi = true; vista_nuova(&v, f, GRIGLIA, entra); leggi_dischi(); vai(dove && *dove ? dove : casa("", c, sizeof c), true); nx_ogni(1500, ogni_tanto, NULL); fin_mostra(f, true); nx_ciclo(); return 0;
 }
