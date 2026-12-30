@@ -6,7 +6,7 @@ PACCHETTI="firefox-esr firefox-esr-intl font-liberation font-noto-emoji wpa_supp
   linux-firmware-ath9k_htc linux-firmware-ath10k linux-firmware-ath6k linux-firmware-rtlwifi linux-firmware-rtl_nic linux-firmware-rtw88 linux-firmware-mediatek linux-firmware-other linux-firmware-brcm linux-firmware-libertas linux-firmware-mwl8k linux-firmware-intel linux-firmware-e100 linux-firmware-tigon linux-firmware-3com linux-firmware-adaptec linux-firmware-atmel"
 FUORI32="--exclude=/usr/lib/libLLVM* --exclude=/usr/lib/libgallium* --exclude=/usr/lib/libSPIRV* --exclude=/usr/lib/libEGL* --exclude=/usr/lib/libGLES* --exclude=/usr/lib/libGL.so* --exclude=/usr/lib/dri --exclude=/usr/lib/gbm --exclude=/usr/lib/xorg/modules/libglamoregl.so --exclude=/usr/lib/xorg/modules/extensions/libglx.so --exclude=/lib/firmware/amdgpu --exclude=/usr/lib/libsensors*"
 if [ $ARCO = x86_64 ]; then   # sui portatili moderni la grafica la fa la scheda video: qui il 3D serve
-  FUORI32=; PACCHETTI="$PACCHETTI mesa-dri-gallium mesa-va-gallium intel-media-driver libva mesa-vulkan-intel mesa-vulkan-ati vulkan-loader sof-firmware alsa-ucm-conf dosfstools efibootmgr intel-ucode amd-ucode linux-firmware-i915 linux-firmware-xe linux-firmware-amdgpu linux-firmware-ath11k linux-firmware-ath12k linux-firmware-rtw89 linux-firmware-qca linux-firmware-cirrus linux-firmware-ti"
+  FUORI32=; PACCHETTI="$PACCHETTI mesa-dri-gallium mesa-va-gallium intel-media-driver libva sof-firmware alsa-ucm-conf dosfstools efibootmgr intel-ucode amd-ucode linux-firmware-i915 linux-firmware-xe linux-firmware-amdgpu linux-firmware-ath11k linux-firmware-ath12k linux-firmware-rtw89 linux-firmware-qca linux-firmware-cirrus linux-firmware-ti"
 fi
 [ -e "$R/bin/busybox" ] || radice_nuova "$R" alpine-baselayout busybox musl eudev xorg-server xf86-input-libinput xf86-video-vesa xf86-video-fbdev setxkbmap xauth cairo libxcursor libxrandr libxcomposite libxdamage libxfixes libxrender libxext libx11 freetype e2fsprogs blkid sfdisk wipefs syslinux linux-firmware-radeon $PACCHETTI
 P=$C/pulita; rm -rf "$P"; mkdir "$P"
@@ -32,9 +32,10 @@ if [ $ARCO = x86_64 ]; then   # l'avvio UEFI per il disco installato: GRUB che c
   T=$(mktemp -d); MOD="part_gpt part_msdos fat ext2 search search_fs_file normal linux configfile all_video gfxterm font halt test echo efi_gop efi_uga"; printf 'search --no-floppy --file --set=root /avvio/grub.cfg\nset prefix=($root)/avvio\nconfigfile /avvio/grub.cfg\n' >"$T/grub.cfg"
   grub-mkstandalone -O x86_64-efi -o "$P/usr/share/nexus/BOOTX64.EFI" --modules="$MOD" --install-modules="$MOD" --locales= --fonts= --themes= "boot/grub/grub.cfg=$T/grub.cfg" 2>/dev/null; rm -rf "$T"
 fi
+rm -f "$P"/usr/lib/libvulkan_* "$P"/usr/share/vulkan/icd.d/*   # (Vulkan torna quando ci saranno i giochi)
 python3 "$QUI/strumenti/controlla-librerie.py" "$P"
 V="$(sed -n 's/^VERSIONE = //p' "$QUI/src/Makefile")-$(date +%Y%m%d%H%M)"; mkdir -p "$C/disco/nexus" "$C/disco/avvio"; echo "$V" >"$C/disco/nexus/versione"
-rm -f "$C/disco/nexus/sistema.sfs"; mksquashfs "$P" "$C/disco/nexus/sistema.sfs" -comp zstd -Xcompression-level ${COMPRIMI:-19} -b 256K -all-root -noappend -no-progress -quiet
+rm -f "$C/disco/nexus/sistema.sfs"; mksquashfs "$P" "$C/disco/nexus/sistema.sfs" -comp zstd -Xcompression-level ${COMPRIMI:-19} -b $([ $ARCO = x86_64 ] && echo 1M || echo 256K) -all-root -noappend -no-progress -quiet
 cp "$F/kernel/arch/x86/boot/bzImage" "$C/disco/avvio/vmlinuz"
 # initramfs: solo busybox, e2fsck/mke2fs e lo script avvio/init
 I=$C/primo; rm -rf "$I"; mkdir -p "$I"/{bin,sbin,lib,usr/lib,proc,sys,dev,etc}; cp "$P/bin/busybox" "$I/bin/"

@@ -10,6 +10,11 @@ for c in /proc/asound/card[0-9]*; do [ -e $c/id ] || continue; n=${c##*card}; ls
 [ "$scelta" ] || { if [ "$prima" ]; then scelta=$prima; dev=$pd; else scelta=$ultima; dev=${ud:-0}; fi; }
 if [ "$scelta" ]; then
   printf 'defaults.pcm.card %s\ndefaults.pcm.device %s\ndefaults.ctl.card %s\n' $scelta $dev $scelta >/etc/asound.conf.n; chmod 644 /etc/asound.conf.n; mv /etc/asound.conf.n /etc/asound.conf
+  # i portatili nuovi (Intel SOF, SoundWire) hanno un percorso da accendere: lo sa alsaucm, che dice anche da quale uscita passano le casse
+  if command -v alsaucm >/dev/null; then
+    id=$(cat /proc/asound/card$scelta/id); for u in "hw:$scelta" "$id" "$(sed -n "s/^ *$scelta \[[^]]*\]: \(.*\) - .*/\1/p" /proc/asound/cards | head -1)"; do [ "$u" ] && alsaucm -c "$u" set _verb HiFi >/dev/null 2>&1 || continue
+      for e in $(alsaucm -c "$u" list _devices/HiFi 2>/dev/null | sed -n 's/^ *[0-9]*: *\([A-Za-z0-9]*\).*/\1/p' | grep -E '^(Speaker|Headphone|Line)'); do alsaucm -c "$u" set _verb HiFi set _enadev $e >/dev/null 2>&1; w=$(alsaucm -c "$u" set _verb HiFi get PlaybackPCM/$e/HiFi 2>/dev/null | sed -n 's/.*=.*[:,]\([0-9]*\)$/\1/p'); case $e in Speaker*) [ "$w" ] && dev=$w && sed -i "s/^defaults.pcm.device .*/defaults.pcm.device $w/" /etc/asound.conf;; esac; done; break; done
+  fi
   for k in Master Front Speaker 'Speaker+LO' Headphone 'Headphone+LO' 'Line Out' 'Master Mono' Surround Center LFE 'Bass Speaker' PCM Digital DAC; do amixer -c $scelta -q sset "$k" 85% unmute 2>/dev/null; done; for k in IEC958 'IEC958,1' 'IEC958,2'; do amixer -c $scelta -q sset "$k" unmute 2>/dev/null; done
 fi
 for c in /proc/asound/card[0-9]*; do [ -e $c/id ] || continue; ls $c/pcm*p >/dev/null 2>&1 || continue; n=${c##*card}; echo "$n|$(nome $n)|$([ "$n" = "$scelta" ] && echo 1 || echo 0)" >>$R.n; done; chmod 644 $R.n; mv $R.n $R

@@ -7,6 +7,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_ADVANCES_H
+#include <X11/extensions/Xrandr.h>
 #include <locale.h>
 #include <poll.h>
 #include <signal.h>
@@ -94,7 +95,11 @@ void tema_carica(void) {
   tema_colori(&T, !strcmp(a, "chiaro"), b); T.vetro = strcmp(v, "pieno") != 0;
   // la grandezza: scelta dall'utente, o automatica secondo lo schermo (sui monitor molto fitti tutto sarebbe minuscolo)
   int g = 0; if ((f = fopen(nx_config("grandezza", p, sizeof p), "r"))) { if (fscanf(f, "%d", &g) != 1) g = 0; fclose(f); }
-  if (g < 60 || g > 250) { Window r; int x, y; unsigned l = 0, h = 0, k, d; XGetGeometry(dpy, radice, &r, &x, &y, &l, &h, &k, &d); g = h > 2000 ? 170 : h > 1500 ? 125 : h > 1250 ? 105 : 85; }
+  if (g < 60 || g > 250) {   // quanti puntini per pollice ha lo schermo: 96 e' un monitor normale, un portatile moderno ne ha 160-250
+    Window r; int x, y; unsigned l = 0, h = 0, k, d; XGetGeometry(dpy, radice, &r, &x, &y, &l, &h, &k, &d); double ppi = 0; XRRScreenResources *q = XRRGetScreenResourcesCurrent(dpy, radice);
+    for (int i = 0; q && i < q->noutput && !ppi; i++) { XRROutputInfo *o = XRRGetOutputInfo(dpy, q, q->outputs[i]); if (o && o->connection == RR_Connected && o->crtc && o->mm_width > 150 && o->mm_height > 90) { XRRCrtcInfo *c = XRRGetCrtcInfo(dpy, q, o->crtc); if (c && c->width) ppi = c->width / (o->mm_width / 25.4); if (c) XRRFreeCrtcInfo(c); } if (o) XRRFreeOutputInfo(o); } if (q) XRRFreeScreenResources(q);
+    if (ppi < 60 || ppi > 500) ppi = h > 2000 ? 200 : h > 1500 ? 160 : 96; g = ppi <= 115 ? 85 : (int)round(85 * pow(ppi / 96, 0.62) / 5) * 5;
+  }
   nx_scala = g / 100.0;
 }
 void tema_vetro(bool si) { T.vetro = si; tema_salva(T.chiaro, T.tonalita); }
